@@ -1,19 +1,15 @@
-import { Role } from "../../../generated/prisma/browser"
+import { PlatformRole } from "../../../generated/prisma/enums"
 
-export interface ILoginUserPayload {
-    email: string
-    password: string
-}
-
-export interface IRegisterPatientPayload {
-    name: string
-    email: string
-    password: string
-}
-
+/** What the access token carries and what checkAuth puts on req.user. */
 export interface IRequestUser {
     userId: string
     email: string
     name: string
-    role: Role
+    platformRole: PlatformRole
+}
+
+/** Request metadata stored alongside each refresh token. */
+export interface IClientInfo {
+    userAgent?: string
+    ipAddress?: string
 }

@@ -1,35 +1,25 @@
 import jwt, { JwtPayload, SignOptions } from "jsonwebtoken";
 
-const createToken = (payload: JwtPayload, secret: string, expiresIn: SignOptions) => {
-    const token = jwt.sign(
-        payload,
-        secret,
-        {
-            expiresIn
-        } as SignOptions
-    );
-
-    return token;
-}
+const createToken = (payload: JwtPayload, secret: string, expiresIn: string) => {
+    return jwt.sign(payload, secret, { expiresIn } as SignOptions);
+};
 
 const verifyToken = (token: string, secret: string) => {
     try {
         const verifiedToken = jwt.verify(token, secret);
         return {
-            success: true,
-            data: verifiedToken
+            success: true as const,
+            data: verifiedToken as JwtPayload,
         };
     } catch (error: any) {
-        console.log("Token verification failed:", error);
         return {
-            success: false,
-            error: error.message
-        }
+            success: false as const,
+            error: error.message as string,
+        };
     }
-}
-
+};
 
 export const jwtUtils = {
     createToken,
-    verifyToken
-}
+    verifyToken,
+};

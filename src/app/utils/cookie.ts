@@ -1,5 +1,6 @@
 import { CookieOptions, Response } from "express";
 import config from "../config";
+import { durationToMs } from "./duration";
 
 const isProduction = config.node_env === "production";
 
@@ -11,9 +12,18 @@ const baseOptions: CookieOptions = {
     sameSite: isProduction ? "none" : "lax",
 };
 
-const ONE_DAY = 1000 * 60 * 60 * 24;
-
 export const setAuthCookies = (res: Response, accessToken: string, refreshToken: string) => {
-    res.cookie("accessToken", accessToken, { ...baseOptions, maxAge: ONE_DAY });
-    res.cookie("refreshToken", refreshToken, { ...baseOptions, maxAge: ONE_DAY * 7 });
+    res.cookie("accessToken", accessToken, {
+        ...baseOptions,
+        maxAge: durationToMs(config.jwt_access_expires_in),
+    });
+    res.cookie("refreshToken", refreshToken, {
+        ...baseOptions,
+        maxAge: durationToMs(config.jwt_refresh_expires_in),
+    });
+};
+
+export const clearAuthCookies = (res: Response) => {
+    res.clearCookie("accessToken", baseOptions);
+    res.clearCookie("refreshToken", baseOptions);
 };

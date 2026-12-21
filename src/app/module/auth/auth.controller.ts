@@ -1,36 +1,36 @@
 import { Request, Response } from 'express'
 import httpStatus from 'http-status'
+import { AppError } from '../../errors/AppError'
 import { catchAsync } from '../../utils/catchAsync'
-import { setAuthCookies } from '../../utils/cookie'
+import { clearAuthCookies, setAuthCookies } from '../../utils/cookie'
 import { sendResponse } from '../../utils/sendResponse'
-import { IRequestUser } from './auth.interface'
+import { IClientInfo } from './auth.interface'
 import { AuthService } from './auth.service'
 
-const registerPatient = catchAsync(async (req: Request, res: Response) => {
-    const payload = req.body
-    const result = await AuthService.registerPatient(payload)
+const getClientInfo = (req: Request): IClientInfo => ({
+    userAgent: req.get('user-agent'),
+    ipAddress: req.ip,
+})
 
-    const { accessToken, refreshToken, user, patient } = result
+/** Browsers send the refresh token as a cookie; other clients may send it in the body. */
+const getRefreshToken = (req: Request): string | undefined =>
+    req.cookies?.refreshToken || req.body?.refreshToken
+
+const register = catchAsync(async (req: Request, res: Response) => {
+    const { user, accessToken, refreshToken } = await AuthService.register(req.body, getClientInfo(req))
 
     setAuthCookies(res, accessToken, refreshToken)
 
     sendResponse(res, {
         statusCode: httpStatus.CREATED,
         success: true,
-        message: 'Patient registered successfully',
-        data: {
-            accessToken,
-            refreshToken,
-            user,
-            patient,
-        },
+        message: 'User registered successfully',
+        data: { user, accessToken, refreshToken },
     })
 })
 
-const loginUser = catchAsync(async (req: Request, res: Response) => {
-    const payload = req.body
-    const result = await AuthService.loginUser(payload)
-    const { accessToken, refreshToken } = result
+const login = catchAsync(async (req: Request, res: Response) => {
+    const { user, accessToken, refreshToken } = await AuthService.login(req.body, getClientInfo(req))
 
     setAuthCookies(res, accessToken, refreshToken)
 
@@ -38,21 +38,17 @@ const loginUser = catchAsync(async (req: Request, res: Response) => {
         statusCode: httpStatus.OK,
         success: true,
         message: 'User logged in successfully',
-        data: {
-            accessToken,
-            refreshToken
-        },
+        data: { user, accessToken, refreshToken },
     })
 })
 
 const getMe = catchAsync(async (req: Request, res: Response) => {
-    const user = req.user as unknown as IRequestUser
-
-    if (!user) {
-        throw new Error('User information is missing in the request')
+    if (!req.user) {
+        throw new AppError(httpStatus.UNAUTHORIZED, 'You are not logged in')
     }
 
-    const result = await AuthService.getMe(user)
+    const result = await AuthService.getMe(req.user)
+
     sendResponse(res, {
         statusCode: httpStatus.OK,
         success: true,
@@ -62,29 +58,40 @@ const getMe = catchAsync(async (req: Request, res: Response) => {
 })
 
 const refreshToken = catchAsync(async (req: Request, res: Response) => {
-    if (!req.cookies.refreshToken) {
-        throw new Error('Refresh token is missing')
+    const token = getRefreshToken(req)
+    if (!token) {
+        throw new AppError(httpStatus.UNAUTHORIZED, 'Refresh token is missing')
     }
-    const result = await AuthService.refreshToken(req.cookies.refreshToken)
-    const { accessToken, refreshToken: newRefreshToken } = result
 
-    setAuthCookies(res, accessToken, newRefreshToken)
+    const result = await AuthService.refreshToken(token, getClientInfo(req))
+
+    setAuthCookies(res, result.accessToken, result.refreshToken)
 
     sendResponse(res, {
         statusCode: httpStatus.OK,
         success: true,
         message: 'New tokens generated successfully',
-        data: {
-            accessToken,
-            refreshToken: newRefreshToken,
-        },
+        data: result,
     })
 })
 
+const logout = catchAsync(async (req: Request, res: Response) => {
+    await AuthService.logout(getRefreshToken(req))
+
+    clearAuthCookies(res)
+
+    sendResponse(res, {
+        statusCode: httpStatus.OK,
+        success: true,
+        message: 'User logged out successfully',
+        data: null,
+    })
+})
 
 export const AuthController = {
-    registerPatient,
-    loginUser,
+    register,
+    login,
     getMe,
     refreshToken,
+    logout,
 }

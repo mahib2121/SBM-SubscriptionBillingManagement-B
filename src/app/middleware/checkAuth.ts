@@ -1,77 +1,73 @@
 import { NextFunction, Request, Response } from "express";
-import { JwtPayload } from "jsonwebtoken";
-import { Role } from "../../generated/prisma/enums";
+import httpStatus from "http-status";
+import { PlatformRole } from "../../generated/prisma/enums";
 import config from "../config";
+import { AppError } from "../errors/AppError";
 import { prisma } from "../lib/prisma";
+import { IRequestUser } from "../module/auth/auth.interface";
 import { catchAsync } from "../utils/catchAsync";
 import { jwtUtils } from "../utils/jwt";
 
 declare global {
     namespace Express {
         interface Request {
-            user?: {
-                email: string;
-                name: string;
-                userId: string;
-                role: Role;
-            }
+            user?: IRequestUser
         }
     }
 }
 
-// auth(Role.ADMIN, Role.USER, Role.Author)
-// auth() => ...requiredRoles => [Role.ADMIN, Role.USER, Role.AUTHOR]
-export const auth = (...requiredRoles: Role[]) => {
+const getAccessToken = (req: Request): string | undefined => {
+    if (req.cookies?.accessToken) return req.cookies.accessToken;
+    const header = req.headers.authorization;
+    if (!header) return undefined;
+    return header.startsWith("Bearer ") ? header.slice(7) : header;
+};
+
+/**
+ * Requires a valid access token. With roles given, also requires one of those platform roles:
+ *   auth()                            -> any logged-in user
+ *   auth(PlatformRole.PLATFORM_ADMIN) -> platform admins only
+ * Merchant-level roles (OWNER / ADMIN) live on Membership and are checked per merchant.
+ */
+export const auth = (...requiredRoles: PlatformRole[]) => {
     return catchAsync(async (req: Request, _res: Response, next: NextFunction) => {
-        const token = req.cookies.accessToken ?
-            req.cookies.accessToken
-            :
-            req.headers.authorization?.startsWith("Bearer ") ?
-                req.headers.authorization?.split(" ")[1]
-                : req.headers.authorization;
+        const token = getAccessToken(req);
 
         if (!token) {
-            throw new Error("You are not logged in. Please log in to access this resource.");
+            throw new AppError(httpStatus.UNAUTHORIZED, "You are not logged in. Please log in to access this resource.");
         }
 
-        const verifiedToken = jwtUtils.verifyToken(token, config.jwt_access_secret);
+        const verified = jwtUtils.verifyToken(token, config.jwt_access_secret);
 
-        if (!verifiedToken.success) {
-            throw new Error(verifiedToken.error);
+        if (!verified.success) {
+            throw new AppError(httpStatus.UNAUTHORIZED, "Invalid or expired access token");
         }
 
-        const { email, name, userId, role } = verifiedToken.data as JwtPayload;
-
-        if (requiredRoles.length && !requiredRoles.includes(role)) {
-            throw new Error("Forbidden. You don't have permission to access this resource.");
-        }
-
+        // Load the user so role changes, deactivation and deletion take effect immediately.
         const user = await prisma.user.findUnique({
-            where: {
-                id: userId,
-                email,
-                name,
-                role
-            }
+            where: { id: verified.data.userId },
+            select: { id: true, email: true, name: true, platformRole: true, isActive: true, deletedAt: true },
         });
 
-        if (!user) {
-            throw new Error("User not found. Please log in again.");
+        if (!user || user.deletedAt) {
+            throw new AppError(httpStatus.UNAUTHORIZED, "User not found. Please log in again.");
         }
 
-        if (user.status === "BLOCKED") {
-            throw new Error("Your account has been blocked. Please contact support.");
+        if (!user.isActive) {
+            throw new AppError(httpStatus.FORBIDDEN, "Your account has been deactivated. Please contact support.");
+        }
+
+        if (requiredRoles.length && !requiredRoles.includes(user.platformRole)) {
+            throw new AppError(httpStatus.FORBIDDEN, "You don't have permission to access this resource.");
         }
 
         req.user = {
-            email,
-            name,
-            userId,
-            role
-        }
+            userId: user.id,
+            email: user.email,
+            name: user.name,
+            platformRole: user.platformRole,
+        };
 
         next();
-
-    }
-    )
-}
+    });
+};

@@ -1,192 +1,196 @@
 import bcrypt from 'bcryptjs'
-import { JwtPayload, SignOptions } from 'jsonwebtoken'
-import { Role, UserStatus } from '../../../generated/prisma/enums'
+import crypto from 'crypto'
+import httpStatus from 'http-status'
 import config from '../../config'
+import { AppError } from '../../errors/AppError'
+import { Prisma } from '../../../generated/prisma/client'
 import { prisma } from '../../lib/prisma'
+import { durationToMs } from '../../utils/duration'
 import { jwtUtils } from '../../utils/jwt'
-import {
-    ILoginUserPayload,
-    IRegisterPatientPayload,
-    IRequestUser
-} from './auth.interface'
+import { IClientInfo, IRequestUser } from './auth.interface'
+import { TLoginPayload, TRegisterPayload } from './auth.validation'
 
+const BCRYPT_ROUNDS = 10
 
-const registerPatient = async (payload: IRegisterPatientPayload) => {
-    const { name, password } = payload
-    const email = payload.email.trim().toLowerCase()
+type TTokenUser = { id: string; email: string; name: string; platformRole: IRequestUser['platformRole'] }
 
-    const isUserExists = await prisma.user.findUnique({
-        where: { email },
-    })
+const hashToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex')
 
-    if (isUserExists) {
-        throw new Error('User with this email already exists')
-    }
-
-    const hashedPassword = await bcrypt.hash(password, 8)
-
-    const createdUser = await prisma.user.create({
-        data: {
-            name,
-            email,
-            password: hashedPassword,
-            role: Role.PATIENT,
-            status: UserStatus.ACTIVE,
-            emailVerified: false,
-            patient: {
-                create: { name, email },
-            },
-        },
-        omit: { password: true },
-        include: { patient: true },
-    })
-
-    const { patient, ...user } = createdUser
-    const jwtPayload = {
+const createAccessToken = (user: TTokenUser) => {
+    const payload: IRequestUser = {
         userId: user.id,
-        name: user.name,
         email: user.email,
-        role: user.role
+        name: user.name,
+        platformRole: user.platformRole,
     }
+    return jwtUtils.createToken(payload, config.jwt_access_secret, config.jwt_access_expires_in)
+}
 
-    const accessToken = jwtUtils.createToken(
-        jwtPayload,
-        config.jwt_access_secret,
-        config.jwt_access_expires_in as SignOptions
-    );
+/**
+ * Refresh tokens are opaque random strings. Only their SHA-256 hash is stored,
+ * so a database leak does not expose usable tokens.
+ */
+const createRefreshToken = async (
+    userId: string,
+    client: IClientInfo,
+    db: Prisma.TransactionClient = prisma,
+) => {
+    const token = crypto.randomBytes(48).toString('base64url')
+    const record = await db.refreshToken.create({
+        data: {
+            userId,
+            tokenHash: hashToken(token),
+            userAgent: client.userAgent?.slice(0, 255),
+            ipAddress: client.ipAddress,
+            expiresAt: new Date(Date.now() + durationToMs(config.jwt_refresh_expires_in)),
+        },
+    })
+    return { token, id: record.id }
+}
 
-    const refreshToken = jwtUtils.createToken(
-        jwtPayload,
-        config.jwt_refresh_secret,
-        config.jwt_refresh_expires_in as SignOptions
-    );
+const issueTokens = async (user: TTokenUser, client: IClientInfo) => {
+    const accessToken = createAccessToken(user)
+    const { token: refreshToken } = await createRefreshToken(user.id, client)
+    return { accessToken, refreshToken }
+}
 
-    return {
-        user,
-        patient,
-        accessToken,
-        refreshToken
+const assertCanLogIn = (user: { isActive: boolean; deletedAt: Date | null }) => {
+    if (user.deletedAt) {
+        throw new AppError(httpStatus.FORBIDDEN, 'This account has been deleted')
+    }
+    if (!user.isActive) {
+        throw new AppError(httpStatus.FORBIDDEN, 'This account has been deactivated. Please contact support.')
     }
 }
 
-const loginUser = async (payload: ILoginUserPayload) => {
-    const { password } = payload
-    const email = payload.email.trim().toLowerCase()
+const register = async (payload: TRegisterPayload, client: IClientInfo) => {
+    const existing = await prisma.user.findUnique({ where: { email: payload.email } })
+    if (existing) {
+        throw new AppError(httpStatus.CONFLICT, 'A user with this email already exists')
+    }
 
+    const passwordHash = await bcrypt.hash(payload.password, BCRYPT_ROUNDS)
+
+    // One transaction, so a failure while issuing tokens doesn't leave a half-registered user.
+    return prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
+            data: {
+                name: payload.name,
+                email: payload.email,
+                phone: payload.phone,
+                passwordHash,
+                lastLoginAt: new Date(),
+            },
+            omit: { passwordHash: true },
+        })
+
+        const accessToken = createAccessToken(user)
+        const { token: refreshToken } = await createRefreshToken(user.id, client, tx)
+        return { user, accessToken, refreshToken }
+    })
+}
+
+const login = async (payload: TLoginPayload, client: IClientInfo) => {
+    const user = await prisma.user.findUnique({ where: { email: payload.email } })
+
+    // Same message for unknown email and wrong password, so emails can't be enumerated.
+    const isPasswordMatched = user ? await bcrypt.compare(payload.password, user.passwordHash) : false
+    if (!user || !isPasswordMatched) {
+        throw new AppError(httpStatus.UNAUTHORIZED, 'Invalid email or password')
+    }
+
+    assertCanLogIn(user)
+
+    const { passwordHash: _passwordHash, ...safeUser } = await prisma.user.update({
+        where: { id: user.id },
+        data: { lastLoginAt: new Date() },
+    })
+
+    const tokens = await issueTokens(safeUser, client)
+    return { user: safeUser, ...tokens }
+}
+
+const getMe = async (requestUser: IRequestUser) => {
     const user = await prisma.user.findUnique({
-        where: { email },
+        where: { id: requestUser.userId },
+        omit: { passwordHash: true },
+        include: {
+            memberships: {
+                select: {
+                    id: true,
+                    role: true,
+                    merchant: { select: { id: true, name: true, slug: true, isActive: true } },
+                },
+            },
+        },
     })
 
     if (!user) {
-        throw new Error('User not found')
+        throw new AppError(httpStatus.NOT_FOUND, 'User not found')
     }
 
-    if (user.status === UserStatus.BLOCKED) {
-        throw new Error('User is blocked')
-    }
-
-    if (user.isDeleted || user.status === UserStatus.DELETED) {
-        throw new Error('User is deleted')
-    }
-
-    const isPasswordMatched = await bcrypt.compare(password, user.password)
-
-    if (!isPasswordMatched) {
-        throw new Error('Invalid credentials')
-    }
-
-    const jwtPayload = {
-        userId: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role
-    }
-
-    const accessToken = jwtUtils.createToken(
-        jwtPayload,
-        config.jwt_access_secret,
-        config.jwt_access_expires_in as SignOptions
-    );
-
-    const refreshToken = jwtUtils.createToken(
-        jwtPayload,
-        config.jwt_refresh_secret,
-        config.jwt_refresh_expires_in as SignOptions
-    );
-
-    return {
-        accessToken,
-        refreshToken
-    }
+    return user
 }
 
-const getMe = async (user: IRequestUser) => {
-    const isUserExists = await prisma.user.findUnique({
-        where: {
-            id: user.userId,
-        },
-        include: {
-            patient: true,
-        },
-        omit: {
-            password: true,
-        },
+/**
+ * Rotates a refresh token: the presented token is revoked and a new one issued.
+ * If an already-revoked token is presented again, it was probably stolen, so every
+ * session of that user is revoked.
+ */
+const refreshToken = async (token: string, client: IClientInfo) => {
+    const stored = await prisma.refreshToken.findUnique({
+        where: { tokenHash: hashToken(token) },
+        include: { user: true },
     })
 
-    if (!isUserExists) {
-        throw new Error('User not found')
+    if (!stored) {
+        throw new AppError(httpStatus.UNAUTHORIZED, 'Invalid refresh token')
     }
 
-    return isUserExists
-}
-
-const refreshToken = async (token: string) => {
-    const verifiedRefreshToken = jwtUtils.verifyToken(token, config.jwt_refresh_secret)
-
-    if (!verifiedRefreshToken.success || !verifiedRefreshToken.data) {
-        throw new Error(config.node_env === 'development' ? verifiedRefreshToken.error : 'Invalid refresh token')
+    if (stored.revokedAt) {
+        await prisma.refreshToken.updateMany({
+            where: { userId: stored.userId, revokedAt: null },
+            data: { revokedAt: new Date() },
+        })
+        throw new AppError(httpStatus.UNAUTHORIZED, 'Refresh token has already been used. Please log in again.')
     }
 
-    const data = verifiedRefreshToken.data as JwtPayload
+    if (stored.expiresAt <= new Date()) {
+        throw new AppError(httpStatus.UNAUTHORIZED, 'Refresh token has expired. Please log in again.')
+    }
 
-    const user = await prisma.user.findUnique({
-        where: { id: data.userId },
+    assertCanLogIn(stored.user)
+
+    const { token: newRefreshToken, id: newId } = await createRefreshToken(stored.userId, client)
+
+    // Conditional update guards against two concurrent refreshes with the same token.
+    const { count } = await prisma.refreshToken.updateMany({
+        where: { id: stored.id, revokedAt: null },
+        data: { revokedAt: new Date(), replacedBy: newId },
     })
-
-    if (!user || user.isDeleted || user.status !== UserStatus.ACTIVE) {
-        throw new Error('User is inactive or not found')
+    if (count === 0) {
+        await prisma.refreshToken.delete({ where: { id: newId } })
+        throw new AppError(httpStatus.UNAUTHORIZED, 'Refresh token has already been used. Please log in again.')
     }
-
-    const jwtPayload = {
-        userId: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role
-    }
-
-    const accessToken = jwtUtils.createToken(
-        jwtPayload,
-        config.jwt_access_secret,
-        config.jwt_access_expires_in as SignOptions
-    );
-
-    const refreshToken = jwtUtils.createToken(
-        jwtPayload,
-        config.jwt_refresh_secret,
-        config.jwt_refresh_expires_in as SignOptions
-    );
 
     return {
-        accessToken,
-        refreshToken
+        accessToken: createAccessToken(stored.user),
+        refreshToken: newRefreshToken,
     }
 }
 
-
+const logout = async (token: string | undefined) => {
+    if (!token) return
+    await prisma.refreshToken.updateMany({
+        where: { tokenHash: hashToken(token), revokedAt: null },
+        data: { revokedAt: new Date() },
+    })
+}
 
 export const AuthService = {
-    registerPatient,
-    loginUser,
+    register,
+    login,
     getMe,
-    refreshToken
+    refreshToken,
+    logout,
 }
