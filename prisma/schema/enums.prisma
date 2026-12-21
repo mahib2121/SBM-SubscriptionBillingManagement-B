@@ -1,0 +1,106 @@
+// prisma/schema/enum.prisma
+// All shared enums for the Subscription Billing Platform.
+
+// ─── Access ──────────────────────────────────────────────
+
+/// Role of a user inside one merchant (stored on Membership).
+/// OWNER: everything, including merchant settings, gateways and team members.
+/// ADMIN: plans, customers, subscriptions, invoices, payments, credit notes, analytics.
+enum MerchantRole {
+  OWNER
+  ADMIN
+}
+
+/// Platform-wide role (stored on User). PLATFORM_ADMIN operates the platform across all merchants.
+enum PlatformRole {
+  USER
+  PLATFORM_ADMIN
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+}
+
+// ─── Catalog ─────────────────────────────────────────────
+
+/// Combine with Plan.intervalCount, e.g. MONTH x 3 = quarterly.
+enum BillingInterval {
+  DAY
+  WEEK
+  MONTH
+  YEAR
+}
+
+// ─── Subscriptions ───────────────────────────────────────
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  PAUSED
+  CANCELED
+  EXPIRED
+}
+
+enum SubscriptionEventType {
+  CREATED
+  TRIAL_STARTED
+  TRIAL_ENDED
+  ACTIVATED
+  RENEWED
+  PAST_DUE
+  PAUSED
+  RESUMED
+  PLAN_CHANGED
+  CANCEL_SCHEDULED
+  CANCELED
+  EXPIRED
+}
+
+// ─── Invoices & payments ─────────────────────────────────
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  VOID
+}
+
+enum PaymentMethod {
+  CARD
+  BKASH
+  NAGAD
+  BANK_TRANSFER
+  CASH
+  CHEQUE
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
+enum PaymentGateway {
+  MANUAL
+  SSLCOMMERZ
+}
+
+// ─── Notifications ───────────────────────────────────────
+
+enum NotificationChannel {
+  EMAIL
+  IN_APP
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+}

@@ -1,0 +1,77 @@
+// prisma/schema/merchant.prisma
+// Tenancy: every business table points to Merchant.
+// A User joins a Merchant through Membership, which carries the role.
+
+model Merchant {
+  id              String  @id @default(cuid())
+  name            String
+  slug            String  @unique // used in URLs and invoice numbers
+  email           String? // billing contact shown on invoices
+  phone           String?
+  address         String?
+  logoUrl         String?
+  vatNumber       String? // BIN / VAT registration number
+  defaultCurrency String  @default("BDT") @db.Char(3) // ISO 4217 code
+  timezone        String  @default("Asia/Dhaka")
+  vatRate         Decimal @default(0) @db.Decimal(5, 2) // percent, e.g. 15.00
+  invoicePrefix   String  @default("INV")
+  nextInvoiceSeq  Int     @default(1) // incremented inside a transaction
+  invoiceDueDays  Int     @default(7)
+  isSandbox       Boolean @default(true) // enables the simulation clock
+  isActive        Boolean @default(true)
+
+  memberships Membership[]
+  invitations Invitation[]
+
+  // Add these back-relations as you create the other model files:
+  // products      Product[]
+  // plans         Plan[]
+  // customers     Customer[]
+  // subscriptions Subscription[]
+  // invoices      Invoice[]
+  // payments      Payment[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@map("merchants")
+}
+
+model Membership {
+  id         String       @id @default(cuid())
+  userId     String
+  merchantId String
+  role       MerchantRole @default(ADMIN)
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, merchantId]) // one role per user per merchant
+  @@index([merchantId])
+  @@map("memberships")
+}
+
+/// Email invitation to join a merchant team.
+model Invitation {
+  id          String           @id @default(cuid())
+  merchantId  String
+  email       String
+  role        MerchantRole     @default(ADMIN)
+  tokenHash   String           @unique
+  status      InvitationStatus @default(PENDING)
+  invitedById String
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+
+  merchant  Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  invitedBy User     @relation("InvitedBy", fields: [invitedById], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([merchantId, email])
+  @@map("invitations")
+}

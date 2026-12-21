@@ -1,0 +1,43 @@
+// prisma/schema/user.prisma
+// People who log in, plus their refresh tokens.
+
+model User {
+  id            String       @id @default(cuid())
+  email         String       @unique
+  passwordHash  String
+  name          String
+  phone         String?
+  platformRole  PlatformRole @default(USER)
+  emailVerified DateTime?
+  lastLoginAt   DateTime?
+  isActive      Boolean      @default(true)
+
+  memberships     Membership[]
+  refreshTokens   RefreshToken[]
+  invitationsSent Invitation[]   @relation("InvitedBy")
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@map("users")
+}
+
+/// Rotating refresh tokens. Only a hash is stored, never the raw token.
+model RefreshToken {
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String    @unique
+  userAgent  String?
+  ipAddress  String?
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  replacedBy String? // id of the token issued when this one was rotated
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
