@@ -1,0 +1,47 @@
+// prisma/schema/catalog.prisma
+// What a merchant sells: products, and the plans that price them.
+
+model Product {
+  id          String  @id @default(cuid())
+  merchantId  String
+  name        String
+  description String?
+  isActive    Boolean @default(true)
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  plans    Plan[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([merchantId, isActive])
+  @@map("products")
+}
+
+/// A price for a product. Archiving sets isActive to false; existing subscriptions continue.
+model Plan {
+  id            String          @id @default(cuid())
+  merchantId    String
+  productId     String
+  name          String
+  amount        Decimal         @db.Decimal(14, 2)
+  currency      String          @default("BDT") @db.Char(3) // ISO 4217 code
+  interval      BillingInterval @default(MONTH)
+  intervalCount Int             @default(1) // MONTH x 3 = quarterly
+  trialDays     Int             @default(0)
+  setupFee      Decimal         @default(0) @db.Decimal(14, 2) // charged once, on the first invoice
+  isActive      Boolean         @default(true)
+
+  merchant             Merchant       @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  product              Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  subscriptions        Subscription[] @relation("CurrentPlan")
+  pendingSubscriptions Subscription[] @relation("PendingPlan")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([merchantId, isActive])
+  @@index([productId])
+  @@map("plans")
+}

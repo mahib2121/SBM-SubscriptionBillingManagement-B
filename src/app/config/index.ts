@@ -19,4 +19,13 @@ export default {
     jwt_access_expires_in: process.env.JWT_ACCESS_EXPIRES_IN || "15m",
     // Refresh tokens are opaque random strings (hashed in the refresh_tokens table), not JWTs.
     jwt_refresh_expires_in: process.env.JWT_REFRESH_EXPIRES_IN || "7d",
+    // Email. Without SMTP_HOST, mail is not sent; the mailer logs it instead.
+    smtp: {
+        host: process.env.SMTP_HOST?.trim() || undefined,
+        port: Number(process.env.SMTP_PORT || 587),
+        secure: process.env.SMTP_SECURE === "true", // true for port 465
+        user: process.env.SMTP_USER,
+        pass: process.env.SMTP_PASS,
+        from: process.env.SMTP_FROM || "Billing <no-reply@localhost>",
+    },
 }

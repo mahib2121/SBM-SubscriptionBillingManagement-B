@@ -1,0 +1,68 @@
+// prisma/schema/subscription.prisma
+// A customer on a plan, plus the history of every lifecycle change.
+
+model Subscription {
+  id         String             @id @default(cuid())
+  merchantId String
+  customerId String
+  planId     String
+  status     SubscriptionStatus
+
+  // Price terms copied from the plan at signup, so later plan edits
+  // apply to new subscriptions only.
+  amount        Decimal         @db.Decimal(14, 2)
+  currency      String          @db.Char(3)
+  interval      BillingInterval
+  intervalCount Int
+  setupFee      Decimal         @default(0) @db.Decimal(14, 2)
+
+  startDate          DateTime
+  trialEnd           DateTime?
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  billingAnchorDay   Int // 1-31 in the merchant timezone; keeps "the 31st" after short months
+  nextBillingAt      DateTime? // null when paused, canceled or expired
+
+  pendingPlanId     String? // plan that takes over from the next period
+  cancelAtPeriodEnd Boolean   @default(false)
+  cancelReason      String?
+  canceledAt        DateTime?
+  pausedAt          DateTime?
+
+  merchant    Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  customer    Customer            @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  plan        Plan                @relation("CurrentPlan", fields: [planId], references: [id], onDelete: Restrict)
+  pendingPlan Plan?               @relation("PendingPlan", fields: [pendingPlanId], references: [id], onDelete: Restrict)
+  events      SubscriptionEvent[]
+  invoices    Invoice[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([merchantId, status, nextBillingAt]) // billing job
+  @@index([customerId])
+  @@index([planId])
+  @@index([pendingPlanId])
+  @@map("subscriptions")
+}
+
+/// Append-only history. Rows are never updated or deleted.
+model SubscriptionEvent {
+  id             String                @id @default(cuid())
+  merchantId     String
+  subscriptionId String
+  type           SubscriptionEventType
+  fromStatus     SubscriptionStatus? // null on CREATED
+  toStatus       SubscriptionStatus
+  meta           Json?
+  occurredAt     DateTime // business time: the simulated date in sandbox mode
+
+  merchant     Merchant     @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+
+  @@index([subscriptionId, occurredAt])
+  @@index([merchantId, type, occurredAt]) // new and canceled counts, churn
+  @@map("subscription_events")
+}

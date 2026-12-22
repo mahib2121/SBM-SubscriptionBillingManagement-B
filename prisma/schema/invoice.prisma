@@ -1,0 +1,73 @@
+// prisma/schema/invoice.prisma
+// Bills and their line items. An invoice is immutable once OPEN, except for
+// status, amountPaid, pdfKey and the paid / voided timestamps.
+
+model Invoice {
+  id             String        @id @default(cuid())
+  merchantId     String
+  customerId     String
+  subscriptionId String
+  number         String // e.g. ACME-2027-0001, unique per merchant
+  status         InvoiceStatus @default(DRAFT)
+
+  periodStart DateTime
+  periodEnd   DateTime
+
+  currency   String  @db.Char(3)
+  subtotal   Decimal @db.Decimal(14, 2)
+  vatRate    Decimal @default(0) @db.Decimal(5, 2) // percent, copied from the merchant
+  vatAmount  Decimal @default(0) @db.Decimal(14, 2)
+  total      Decimal @db.Decimal(14, 2)
+  amountPaid Decimal @default(0) @db.Decimal(14, 2)
+
+  // Customer details copied at issue time, so later edits never change an old invoice.
+  billToName      String
+  billToEmail     String
+  billToCompany   String?
+  billToAddress   String?
+  billToVatNumber String?
+
+  payToken String  @unique @default(uuid()) // identifies the invoice in the public pay link
+  pdfKey   String? // object key in S3 / MinIO
+
+  dueDate    DateTime
+  issuedAt   DateTime?
+  paidAt     DateTime?
+  voidedAt   DateTime?
+  voidReason String?
+
+  merchant     Merchant          @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  customer     Customer          @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  subscription Subscription      @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  lineItems    InvoiceLineItem[]
+  payments     Payment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([merchantId, number])
+  @@unique([subscriptionId, periodStart]) // blocks duplicate invoices for one period
+  @@index([merchantId, status, dueDate]) // overdue job and invoice list
+  @@index([customerId])
+  @@map("invoices")
+}
+
+model InvoiceLineItem {
+  id          String  @id @default(cuid())
+  merchantId  String
+  invoiceId   String
+  description String
+  quantity    Int     @default(1)
+  unitAmount  Decimal @db.Decimal(14, 2)
+  amount      Decimal @db.Decimal(14, 2) // quantity x unitAmount
+  sortOrder   Int     @default(0)
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  invoice  Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+
+  @@index([merchantId])
+  @@index([invoiceId, sortOrder])
+  @@map("invoice_line_items")
+}

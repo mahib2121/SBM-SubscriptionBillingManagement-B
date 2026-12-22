@@ -23,13 +23,19 @@ model Merchant {
   memberships Membership[]
   invitations Invitation[]
 
-  // Add these back-relations as you create the other model files:
-  // products      Product[]
-  // plans         Plan[]
-  // customers     Customer[]
-  // subscriptions Subscription[]
-  // invoices      Invoice[]
-  // payments      Payment[]
+  products              Product[]
+  plans                 Plan[]
+  customers             Customer[]
+  subscriptions         Subscription[]
+  subscriptionEvents    SubscriptionEvent[]
+  invoices              Invoice[]
+  invoiceLineItems      InvoiceLineItem[]
+  payments              Payment[]
+  paymentGatewayConfigs PaymentGatewayConfig[]
+  webhookEvents         WebhookEvent[]
+  notifications         Notification[]
+  activityLogs          ActivityLog[]
+  systemClock           SystemClock?
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt

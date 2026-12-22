@@ -12,9 +12,11 @@ model User {
   lastLoginAt   DateTime?
   isActive      Boolean      @default(true)
 
-  memberships     Membership[]
-  refreshTokens   RefreshToken[]
-  invitationsSent Invitation[]   @relation("InvitedBy")
+  memberships      Membership[]
+  refreshTokens    RefreshToken[]
+  invitationsSent  Invitation[]   @relation("InvitedBy")
+  paymentsRecorded Payment[]      @relation("PaymentRecordedBy")
+  activityLogs     ActivityLog[]
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt

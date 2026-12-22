@@ -20,9 +20,11 @@ export const globalErrorHandler = (
     let statusCode: number = httpStatus.INTERNAL_SERVER_ERROR;
     let errorMessage: string = err?.message || "Internal Server Error";
     let errorDetails: unknown = undefined;
+    let errorCode: string | undefined = undefined;
 
     if (err instanceof AppError) {
         statusCode = err.statusCode;
+        errorCode = err.code;
     } else if (err instanceof ZodError) {
         statusCode = httpStatus.BAD_REQUEST;
         errorMessage = "Validation failed";
@@ -60,6 +62,7 @@ export const globalErrorHandler = (
     res.status(statusCode).json({
         success: false,
         statusCode,
+        code: errorCode,
         message: isServerError && !isDevelopment ? "Internal Server Error" : errorMessage,
         errors: errorDetails,
         stack: isDevelopment ? err?.stack : undefined,

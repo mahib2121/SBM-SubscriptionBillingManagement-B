@@ -1,0 +1,76 @@
+// prisma/schema/payment.prisma
+// Money received, gateway credentials and inbound gateway callbacks.
+
+/// One payment attempt against an invoice. An invoice can have many (partial payments).
+model Payment {
+  id         String         @id @default(cuid())
+  merchantId String
+  invoiceId  String
+  amount     Decimal        @db.Decimal(14, 2)
+  currency   String         @db.Char(3)
+  method     PaymentMethod? // unknown until the gateway callback arrives
+  gateway    PaymentGateway @default(MANUAL)
+  status     PaymentStatus  @default(PENDING)
+
+  gatewayTxnId     String? // transaction id shared with the gateway
+  gatewaySessionId String? // checkout session, used by the nightly reconciliation job
+  idempotencyKey   String? // from the Idempotency-Key header
+  reference        String? // bank slip, cheque number, etc. for manual payments
+  note             String?
+  failureReason    String?
+  recordedById     String? // user who recorded a manual payment
+  paidAt           DateTime?
+
+  merchant   Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  invoice    Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  recordedBy User?    @relation("PaymentRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([merchantId, gateway, gatewayTxnId])
+  @@unique([merchantId, idempotencyKey])
+  @@index([merchantId, status, paidAt])
+  @@index([status, createdAt]) // reconciliation of old PENDING sessions
+  @@index([invoiceId])
+  @@index([recordedById])
+  @@map("payments")
+}
+
+/// A merchant's own gateway credentials.
+model PaymentGatewayConfig {
+  id              String         @id @default(cuid())
+  merchantId      String
+  gateway         PaymentGateway
+  storeId         String
+  encryptedSecret String // AES-256-GCM (iv, auth tag and ciphertext); never returned by the API
+  isSandbox       Boolean        @default(true)
+  isActive        Boolean        @default(true)
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([merchantId, gateway]) // one config per gateway
+  @@map("payment_gateway_configs")
+}
+
+/// Inbound gateway callbacks, stored once each.
+model WebhookEvent {
+  id          String         @id @default(cuid())
+  merchantId  String? // null until the callback is matched to a merchant
+  gateway     PaymentGateway
+  eventId     String
+  payload     Json
+  error       String?
+  processedAt DateTime?
+
+  merchant Merchant? @relation(fields: [merchantId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@unique([gateway, eventId]) // a repeated callback is ignored
+  @@index([merchantId])
+  @@map("webhook_events")
+}

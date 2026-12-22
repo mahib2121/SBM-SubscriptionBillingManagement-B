@@ -1,0 +1,61 @@
+// prisma/schema/system.prisma
+// Supporting tables: notifications, audit trail and the simulation clock.
+
+model Notification {
+  id                String              @id @default(cuid())
+  merchantId        String
+  channel           NotificationChannel @default(EMAIL)
+  type              String // e.g. INVOICE_ISSUED, PAYMENT_RECEIPT, RENEWAL_REMINDER
+  recipient         String // email address, or user id for IN_APP
+  status            NotificationStatus  @default(QUEUED)
+  relatedEntityType String? // e.g. Invoice
+  relatedEntityId   String?
+  error             String?
+  sentAt            DateTime?
+  readAt            DateTime? // IN_APP only
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([merchantId, status, createdAt])
+  @@index([relatedEntityType, relatedEntityId])
+  @@map("notifications")
+}
+
+/// Append-only audit trail. Never store secrets or password hashes in before / after.
+model ActivityLog {
+  id          String  @id @default(cuid())
+  merchantId  String
+  actorUserId String? // null when the worker or a webhook made the change
+  action      String // e.g. subscription.cancel, invoice.void
+  entityType  String
+  entityId    String
+  before      Json?
+  after       Json?
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  actor    User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([merchantId, createdAt])
+  @@index([merchantId, entityType, entityId])
+  @@index([actorUserId])
+  @@map("activity_logs")
+}
+
+/// Simulated "now" for one sandbox merchant.
+model SystemClock {
+  id           String   @id @default(cuid())
+  merchantId   String   @unique
+  simulatedNow DateTime
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("system_clocks")
+}

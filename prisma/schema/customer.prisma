@@ -1,0 +1,25 @@
+// prisma/schema/customer.prisma
+// The merchant's own customers: the people or companies who are billed.
+
+model Customer {
+  id             String  @id @default(cuid())
+  merchantId     String
+  name           String
+  email          String // invoices and pay links are sent here
+  phone          String?
+  company        String?
+  billingAddress String?
+  vatNumber      String? // BIN / VAT registration number
+
+  merchant      Merchant       @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  subscriptions Subscription[]
+  invoices      Invoice[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([merchantId, email])
+  @@index([merchantId, name])
+  @@map("customers")
+}
