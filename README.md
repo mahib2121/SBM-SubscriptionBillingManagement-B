@@ -1,593 +1,233 @@
-# Express + Prisma Project Starter
+# Subscription Billing Platform: backend API
 
-A clean and scalable starter template for building REST APIs with **Node.js, Express.js, TypeScript, Prisma ORM, and PostgreSQL**.
+A multi-tenant subscription billing API. A business (a **merchant**) defines its products and plans, puts its customers on subscriptions, and the system invoices them every billing cycle, collects payment and reports recurring revenue.
 
-This starter is designed to provide a solid foundation for backend projects with database integration, environment configuration, migrations, and a structured project architecture.
+The first market is Bangladesh: prices are in BDT, time is in Asia/Dhaka, invoices carry VAT, and payments go through SSLCommerz (cards, bKash, Nagad) or are recorded by hand (bank transfer, cash, cheque).
 
----
+This repository is the backend only. The frontend is a separate Next.js app.
 
-## 🚀 Tech Stack
+## How it works
 
-- **Node.js** — JavaScript runtime
-- **Express.js** — Web framework
-- **TypeScript** — Type-safe JavaScript
-- **Prisma** — ORM and database toolkit
-- **PostgreSQL** — Relational database
-- **dotenv** — Environment variable management
-- **ESLint** — Code linting
-- **Prettier** — Code formatting
+1. A merchant signs up and sets its currency, VAT rate and invoice prefix.
+2. It creates a **Product** ("Accounting Software") and a **Plan** for it ("Pro Monthly", 2,500 BDT per month, 14-day trial).
+3. It adds a **Customer** and creates a **Subscription** to the plan.
+4. When the trial ends, and every cycle after that, the billing job creates an **Invoice** with VAT and emails a pay link.
+5. The customer pays through SSLCommerz, or the merchant records a **Payment** by hand.
+6. A paid invoice keeps the subscription ACTIVE. An unpaid invoice becomes OVERDUE after its due date, and the subscription becomes PAST_DUE.
+7. The dashboard shows MRR, renewals and overdue money.
 
----
-
-## 📁 Project Structure
-
-```text
-express-prisma-starter/
-│
-├── prisma/
-│   ├── migrations/
-│   └── schema.prisma
-│
-├── src/
-│   ├── config/
-│   │   └── env.ts
-│   │
-│   ├── controllers/
-│   │
-│   ├── middlewares/
-│   │
-│   ├── routes/
-│   │
-│   ├── services/
-│   │
-│   ├── utils/
-│   │
-│   ├── app.ts
-│   └── server.ts
-│
-├── .env
-├── .env.example
-├── .gitignore
-├── package.json
-├── tsconfig.json
-└── README.md
+```
+Merchant
+  Product -> Plan
+  Customer -> Subscription (on a Plan) -> Invoice -> Payment
 ```
 
----
+Example: a 2,500 BDT plan plus 15% VAT (375 BDT) gives an invoice total of 2,875 BDT.
 
-## ⚙️ Prerequisites
+A **User** works for a merchant (as OWNER or ADMIN) and logs in. A **Customer** is the merchant's own client: they never log in and pay through an emailed link.
 
-Make sure you have the following installed:
+## Tech stack
 
-- [Node.js](https://nodejs.org/) `>= 20`
-- npm
+- Node.js, Express 5, TypeScript (built with tsup, run in development with tsx)
+- PostgreSQL with Prisma 7 (`@prisma/adapter-pg`)
+- Zod for request validation
+- JWT access tokens and rotating refresh tokens (bcrypt for passwords)
+- Nodemailer for email
+- Vitest for tests
+- Planned: pg-boss for background jobs, S3-compatible storage for invoice PDFs, SSLCommerz for payments
+
+## Getting started
+
+### Requirements
+
+- Node.js 20 or later
 - PostgreSQL
-- Git
+- npm
 
-Check your versions:
-
-```bash
-node -v
-npm -v
-psql --version
-```
-
----
-
-## 📥 Installation
-
-### 1. Clone the repository
+### Install
 
 ```bash
-git clone <YOUR_REPOSITORY_URL>
-```
-
-Move into the project directory:
-
-```bash
-cd express-prisma-starter
-```
-
-### 2. Install dependencies
-
-```bash
+git clone <repository-url>
+cd project-starter-kit-express
 npm install
 ```
 
----
+`npm install` also runs `prisma generate`, which writes the Prisma client to `src/generated/prisma`.
 
-## 🔐 Environment Variables
-
-Create a `.env` file in the root directory:
+### Environment
 
 ```bash
 cp .env.example .env
 ```
 
-For Windows, you can simply create a `.env` file manually.
+| Variable | Required | Purpose |
+|---|---|---|
+| `DATABASE_URL` | yes | PostgreSQL connection string |
+| `JWT_ACCESS_SECRET` | yes | Secret for signing access tokens |
+| `JWT_ACCESS_EXPIRES_IN` | no | Access token lifetime, default `15m` |
+| `JWT_REFRESH_EXPIRES_IN` | no | Refresh token lifetime, default `7d` |
+| `PORT` | no | API port, default `5000` |
+| `NODE_ENV` | no | `development` shows error details and stack traces |
+| `FRONTEND_URL` | no | Allowed CORS origin |
+| `TEST_DATABASE_URL` | for integration tests | A separate database. Tests refuse to run without it |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | no | Email. With `SMTP_HOST` empty, emails are logged instead of sent |
 
-Example:
+Never commit `.env`.
 
-```env
-PORT=5000
+### Database
 
-DATABASE_URL="postgresql://postgres:password@localhost:5432/my_database?schema=public"
-
-NODE_ENV=development
-```
-
-### `.env.example`
-
-```env
-PORT=5000
-
-DATABASE_URL="postgresql://postgres:password@localhost:5432/database_name?schema=public"
-
-NODE_ENV=development
-```
-
-> Never commit your `.env` file to Git.
-
----
-
-## 🗄️ Prisma Setup
-
-Initialize Prisma if it has not already been initialized:
+Apply the existing migrations:
 
 ```bash
-npx prisma init
+npm run db:deploy
 ```
 
-Your Prisma schema will be located at:
-
-```text
-prisma/schema.prisma
-```
-
-Example:
-
-```prisma
-generator client {
-  provider = "prisma-client-js"
-}
-
-datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
-}
-
-model User {
-  id        Int      @id @default(autoincrement())
-  name      String
-  email     String   @unique
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-}
-```
-
----
-
-## 🔄 Database Migration
-
-After modifying `schema.prisma`, create a migration:
+### Run
 
 ```bash
-npx prisma migrate dev --name init
+npm run dev          # development, reloads on change
+npm run build        # prisma generate + tsup into dist/
+npm start            # run the build
 ```
 
-Generate the Prisma Client:
+The API listens on `http://localhost:5000`.
+
+## Scripts
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Start the API with tsx in watch mode |
+| `npm run build` | Generate the Prisma client and bundle with tsup |
+| `npm start` | Run `dist/server.js` |
+| `npm run typecheck` | `tsc --noEmit` over `src` and `tests` |
+| `npm test` | All tests |
+| `npm run test:unit` | Unit tests, no database needed |
+| `npm run test:integration` | Integration tests against `TEST_DATABASE_URL` |
+| `npm run db:deploy` | Apply migrations (`prisma migrate deploy`) |
+| `npx prisma validate` / `format` / `generate` | Check, format or regenerate from the schema |
+
+## Tests
+
+Unit tests live in `tests/unit` and need no database. Integration tests live in `tests/integration` and run against `TEST_DATABASE_URL`, which must point to a different database than `DATABASE_URL`. Prepare that database once:
 
 ```bash
-npx prisma generate
+DATABASE_URL=$TEST_DATABASE_URL npx prisma migrate deploy
+npm run test:integration
 ```
 
-For production migrations:
+## Project structure
 
-```bash
-npx prisma migrate deploy
+```
+prisma/
+  schema/            one .prisma file per area, 18 models
+  migrations/
+src/
+  app.ts             Express app; routes are registered here
+  server.ts          starts the API
+  generated/prisma/  generated Prisma client (not committed)
+  app/
+    config/          environment variables
+    errors/          AppError
+    lib/             prisma client, tenant-scoped client, mailer
+    middleware/      auth, checkTenant, checkRole, validateRequest, error handler
+    utils/           response, pagination, money, clock, activity log, JWT, cookies
+    module/          one folder per feature
+tests/
+  unit/
+  integration/
+docs/                project description
+api/index.js         Vercel entry
 ```
 
----
+Every feature module has the same five files:
 
-## ▶️ Running the Project
+| File | Responsibility |
+|---|---|
+| `*.route.ts` | Paths and middleware order |
+| `*.validation.ts` | Zod schemas for body, params and query |
+| `*.controller.ts` | Reads the request, calls the service, sends the response |
+| `*.service.ts` | Business rules, transactions and Prisma queries |
+| `*.interface.ts` | Shared types |
 
-### Development
+`src/app/module/auth` is the reference module.
 
-```bash
-npm run dev
-```
+## API
 
-The server will start at:
+Base path: `/api/v1`
 
-```text
-http://localhost:5000
-```
+### Auth (done)
 
-### Production
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/v1/auth/register` | Create an account |
+| POST | `/api/v1/auth/login` | Log in, returns tokens and sets cookies |
+| GET | `/api/v1/auth/me` | Current user and their merchants |
+| POST | `/api/v1/auth/refresh-token` | Rotate the refresh token |
+| POST | `/api/v1/auth/logout` | Revoke the refresh token |
 
-Build the project:
+Send the access token as `Authorization: Bearer <token>` or the `accessToken` cookie.
 
-```bash
-npm run build
-```
+### Merchant-scoped requests
 
-Start the production server:
+Every merchant endpoint also needs the `X-Merchant-Id` header. The API checks that the logged-in user is a member of that merchant, and every query is limited to that merchant's data.
 
-```bash
-npm start
-```
+| Status | Meaning |
+|---|---|
+| 400 `MERCHANT_ID_REQUIRED` | Header missing |
+| 403 `MERCHANT_ACCESS_DENIED` | Not a member, or the merchant is inactive |
+| 403 `INSUFFICIENT_ROLE` | Role not allowed for this action |
 
----
+### Responses
 
-## 📜 Available Scripts
-
-| Command                     | Description                            |
-| --------------------------- | -------------------------------------- |
-| `npm run dev`               | Start development server               |
-| `npm run build`             | Build TypeScript project               |
-| `npm start`                 | Start production server                |
-| `npm run lint`              | Run ESLint                             |
-| `npm run format`            | Format code with Prettier              |
-| `npx prisma generate`       | Generate Prisma Client                 |
-| `npx prisma migrate dev`    | Create and apply development migration |
-| `npx prisma migrate deploy` | Apply production migrations            |
-| `npx prisma studio`         | Open Prisma Studio                     |
-
----
-
-## 🧑‍💻 Prisma Studio
-
-Prisma Studio provides a visual interface for viewing and managing your database.
-
-Run:
-
-```bash
-npx prisma studio
-```
-
-Then open the URL shown in your terminal.
-
----
-
-## 🌐 API Structure
-
-A typical API can follow this structure:
-
-```text
-/api
-│
-├── /users
-│   ├── GET     /
-│   ├── GET     /:id
-│   ├── POST    /
-│   ├── PATCH   /:id
-│   └── DELETE  /:id
-│
-└── /auth
-    ├── POST    /register
-    └── POST    /login
-```
-
----
-
-## 🧩 Example Prisma Client
-
-Create a reusable Prisma client:
-
-```typescript
-import { PrismaClient } from "@prisma/client";
-
-const prisma = new PrismaClient();
-
-export default prisma;
-```
-
-Example service:
-
-```typescript
-import prisma from "../config/prisma";
-
-export const getUsers = async () => {
-  return await prisma.user.findMany();
-};
-```
-
----
-
-## 🔌 Example Express Route
-
-```typescript
-import { Router } from "express";
-import { getUsers } from "../services/user.service";
-
-const router = Router();
-
-router.get("/", async (_req, res) => {
-  const users = await getUsers();
-
-  res.json({
-    success: true,
-    data: users,
-  });
-});
-
-export default router;
-```
-
----
-
-## 🏗️ Recommended Architecture
-
-The project follows a simple layered architecture:
-
-```text
-Request
-   ↓
-Routes
-   ↓
-Controllers
-   ↓
-Services
-   ↓
-Prisma
-   ↓
-PostgreSQL
-```
-
-### Routes
-
-Responsible for defining API endpoints.
-
-### Controllers
-
-Handle HTTP requests and responses.
-
-### Services
-
-Contain business logic.
-
-### Prisma
-
-Handles database queries.
-
-### PostgreSQL
-
-Stores application data.
-
----
-
-## 🛡️ Error Handling
-
-A centralized error-handling middleware is recommended:
-
-```text
-Request
-   ↓
-Route
-   ↓
-Controller
-   ↓
-Service
-   ↓
-Error
-   ↓
-Global Error Middleware
-   ↓
-JSON Response
-```
-
-Example response:
+Success:
 
 ```json
-{
-  "success": false,
-  "message": "User not found"
-}
+{ "success": true, "statusCode": 200, "message": "...", "data": {}, "meta": { "page": 1, "limit": 20, "total": 41, "totalPages": 3 } }
 ```
 
----
+`meta` appears on lists only. Money is returned as a string with two decimals, for example `"2875.00"`.
 
-## 📦 Adding a New Model
+Error:
 
-Add your model to:
-
-```text
-prisma/schema.prisma
+```json
+{ "success": false, "statusCode": 422, "code": "PLAN_INACTIVE", "message": "..." }
 ```
 
-Example:
+## Roadmap
 
-```prisma
-model Product {
-  id          Int      @id @default(autoincrement())
-  name        String
-  description String?
-  price       Float
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-}
-```
+Auth and the shared helpers are done. The other modules have empty skeletons and are built in this order:
 
-Then create a migration:
+1. `merchant`, `member`: merchant settings, team invitations and roles
+2. `product`, `plan`: catalog
+3. `customer`
+4. `invoice`: numbering, VAT and voiding
+5. `subscription`: trial, cancel, pause, resume and plan change
+6. `billing`: renewal and overdue jobs, the simulation clock and a separate worker process
+7. `payment`: manual payments with idempotency
+8. `gateway`, `pay`, `webhook`: SSLCommerz, the public pay page and payment callbacks
+9. `notification`: email queue and invoice PDFs
+10. `analytics`, `activity`: dashboard summary and audit log
 
-```bash
-npx prisma migrate dev --name add_product
-```
+Not in the MVP: payment reminders and dunning, refunds, credit notes, coupons, proration, detailed revenue analytics, a customer portal, a public API and Stripe.
 
----
+The MVP is done when one merchant can create a plan, subscribe a customer, have the system invoice them on the renewal date, collect the payment and see it on the dashboard.
 
-## 🔍 Useful Prisma Commands
+## Principles
 
-### Check Prisma schema
+- **Merchants never see each other's data.** Every tenant query filters by `merchantId`.
+- **Money is always correct.** `Prisma.Decimal` for all arithmetic, no duplicate invoices, no lost payments.
+- **Simple code.** Small modules that all look like `auth`.
 
-```bash
-npx prisma validate
-```
+## Deployment
 
-### Format Prisma schema
+The API can run on Vercel: `vercel.json` sends every request to `api/index.js`, which serves the built `dist/app.js`. The billing worker (planned) needs a normal long-running server, because Vercel functions do not run background jobs.
 
-```bash
-npx prisma format
-```
+Before deploying, apply migrations with `npm run db:deploy`.
 
-### Generate Prisma Client
+## Author
 
-```bash
-npx prisma generate
-```
+Mahib Alam Khan
 
-### Create migration
+## License
 
-```bash
-npx prisma migrate dev --name migration_name
-```
-
-### Reset development database
-
-```bash
-npx prisma migrate reset
-```
-
-> `migrate reset` deletes the development database data. Use it carefully.
-
-### Open Prisma Studio
-
-```bash
-npx prisma studio
-```
-
----
-
-## 🧪 API Testing
-
-You can test the API using tools such as:
-
-- Postman
-- Insomnia
-- Bruno
-- REST Client
-- cURL
-
-Example:
-
-```bash
-curl http://localhost:5000/api/users
-```
-
----
-
-## 🔒 Security Recommendations
-
-For production applications, consider adding:
-
-- Helmet
-- CORS configuration
-- Rate limiting
-- Request validation
-- Password hashing with bcrypt/Argon2
-- JWT or session-based authentication
-- Secure HTTP headers
-- Input sanitization
-- Proper error handling
-
----
-
-## 🚀 Deployment
-
-Before deploying:
-
-```bash
-npm run build
-```
-
-Apply production database migrations:
-
-```bash
-npx prisma migrate deploy
-```
-
-Then start the application:
-
-```bash
-npm start
-```
-
-Make sure your production environment contains a valid:
-
-```env
-DATABASE_URL="..."
-```
-
----
-
-## 📌 Development Workflow
-
-A typical development workflow:
-
-```bash
-# Install dependencies
-npm install
-
-# Configure environment
-cp .env.example .env
-
-# Update Prisma schema
-# prisma/schema.prisma
-
-# Create migration
-npx prisma migrate dev --name init
-
-# Start development server
-npm run dev
-```
-
----
-
-## 🤝 Contributing
-
-1. Fork the repository.
-2. Create a feature branch.
-
-```bash
-git checkout -b feature/my-feature
-```
-
-3. Make your changes.
-4. Run linting and tests.
-
-```bash
-npm run lint
-```
-
-5. Commit your changes.
-
-```bash
-git commit -m "feat: add new feature"
-```
-
-6. Push the branch.
-
-```bash
-git push origin feature/my-feature
-```
-
-7. Open a Pull Request.
-
----
-
-## 📄 License
-
-This project is available under the **MIT License**.
-
----
-
-## 👨‍💻 Author
-
-**Mahib Alam Khan**
-
-Computer Science & Engineering
-American International University-Bangladesh (AIUB)
-
----
-
-⭐ If this starter helped you, consider giving the repository a star.
+ISC
