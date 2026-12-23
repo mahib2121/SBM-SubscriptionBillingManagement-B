@@ -3,14 +3,15 @@ import { AppError } from '../../errors/AppError'
 import { prisma } from '../../lib/prisma'
 import { paginationHelper } from '../../utils/pagination'
 import { logActivity } from '../../utils/activityLog'
+import { money } from '../../utils/money'
 
 export const CustomerService = {
-  async create(merchantId: string, data: any) {
+  async create(merchantId: string, actorUserId: string, data: any) {
     const duplicate = await prisma.customer.findFirst({ where: { merchantId, email: data.email, deletedAt: null }, select: { id: true } })
     if (duplicate) throw new AppError(httpStatus.CONFLICT, 'A customer with this email already exists', 'CUSTOMER_EMAIL_EXISTS')
     return prisma.$transaction(async tx => {
       const customer = await tx.customer.create({ data: { ...data, merchantId } })
-      await logActivity(tx, { merchantId, action: 'customer.create', entityType: 'Customer', entityId: customer.id, after: customer })
+      await logActivity(tx, { merchantId, actorUserId, action: 'customer.create', entityType: 'Customer', entityId: customer.id, after: customer })
       return customer
     })
   },
@@ -29,7 +30,7 @@ export const CustomerService = {
     if (!customer) throw new AppError(httpStatus.NOT_FOUND, 'Customer not found', 'CUSTOMER_NOT_FOUND')
     return customer
   },
-  async update(merchantId: string, id: string, data: any) {
+  async update(merchantId: string, actorUserId: string, id: string, data: any) {
     const before = await prisma.customer.findFirst({ where: { id, merchantId, deletedAt: null } })
     if (!before) throw new AppError(httpStatus.NOT_FOUND, 'Customer not found', 'CUSTOMER_NOT_FOUND')
     if (data.email && data.email !== before.email) {
@@ -38,13 +39,14 @@ export const CustomerService = {
     }
     return prisma.$transaction(async tx => {
       const customer = await tx.customer.update({ where: { id }, data })
-      await logActivity(tx, { merchantId, action: 'customer.update', entityType: 'Customer', entityId: id, before, after: customer })
+      await logActivity(tx, { merchantId, actorUserId, action: 'customer.update', entityType: 'Customer', entityId: id, before, after: customer })
       return customer
     })
   },
   async subscriptions(merchantId: string, id: string) {
     const customer = await prisma.customer.findFirst({ where: { id, merchantId, deletedAt: null }, select: { id: true } })
     if (!customer) throw new AppError(httpStatus.NOT_FOUND, 'Customer not found', 'CUSTOMER_NOT_FOUND')
-    return prisma.subscription.findMany({ where: { merchantId, customerId: id }, include: { plan: { select: { id: true, name: true, amount: true, currency: true, interval: true, intervalCount: true } } }, orderBy: { createdAt: 'desc' } })
+    const subscriptions = await prisma.subscription.findMany({ where: { merchantId, customerId: id }, include: { plan: { select: { id: true, name: true, amount: true, currency: true, interval: true, intervalCount: true } } }, orderBy: { createdAt: 'desc' } })
+    return money.formatDeep(subscriptions)
   },
 }
