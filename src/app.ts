@@ -5,6 +5,7 @@ import httpStatus from "http-status";
 import config from "./app/config";
 import { globalErrorHandler } from "./app/middleware/globalErrorHandler";
 import { notFound } from "./app/middleware/notFound";
+import { AnalyticsRoutes } from "./app/module/analytics/analytics.route";
 import { AuthRoutes } from "./app/module/auth/auth.route";
 import { CustomerRoutes } from "./app/module/customer/customer.route";
 import { PlanRoutes } from "./app/module/plan/plan.route";
@@ -32,6 +33,7 @@ app.use("/api/v1/products", ProductRoutes);
 app.use("/api/v1/plans", PlanRoutes);
 app.use("/api/v1/customers", CustomerRoutes);
 app.use("/api/v1/subscriptions", SubscriptionRoutes);
+app.use("/api/v1/analytics", AnalyticsRoutes);
 
 // Basic route
 app.get("/", async (_req: Request, res: Response) => {
