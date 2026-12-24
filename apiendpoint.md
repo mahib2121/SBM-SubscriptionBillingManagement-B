@@ -1,7 +1,7 @@
 # API endpoints
 
 Every endpoint the API serves today, with what it takes and what it returns.
-Only routes registered in `src/app.ts` are listed: **auth**, **products**, **plans**, **customers** and **subscriptions**.
+Only routes registered in `src/app.ts` are listed: **auth**, **products**, **plans**, **customers**, **subscriptions** and **analytics**.
 The other modules (invoices, payments and the rest) are still empty.
 
 - Base URL: `http://localhost:<PORT>/api/v1`
@@ -45,6 +45,11 @@ The other modules (invoices, payments and the rest) are still empty.
   - [POST /subscriptions/:id/cancel](#post-subscriptionsidcancel)
   - [POST /subscriptions/:id/pause](#post-subscriptionsidpause)
   - [POST /subscriptions/:id/resume](#post-subscriptionsidresume)
+- [Analytics](#analytics)
+  - [GET /analytics/summary](#get-analyticssummary)
+  - [GET /analytics/mrr](#get-analyticsmrr)
+  - [GET /analytics/churn](#get-analyticschurn)
+  - [GET /analytics/renewals](#get-analyticsrenewals)
 - [Enums](#enums)
 
 ---
@@ -1008,6 +1013,180 @@ Restarts a paused subscription with a fresh period from now.
 **Response `200 OK`**: the updated [subscription object](#subscription-object).
 
 **Errors:** `404 SUBSCRIPTION_NOT_FOUND` · `409 INVALID_SUBSCRIPTION_STATE` (only `PAUSED` can be resumed).
+
+---
+
+## Analytics
+
+Read-only figures for the merchant dashboard.
+
+All analytics endpoints need **Login** and **Merchant** (`Authorization` and `X-Merchant-Id`).
+
+**Access:** OWNER, ADMIN
+
+How the numbers are calculated:
+
+- **"Now"** comes from the simulation clock for sandbox merchants, otherwise the real time. `asOf` in every response shows the time used.
+- **Months** are calendar months in the merchant's timezone (`Asia/Dhaka` by default), written `"2026-12"`.
+- **MRR** (monthly recurring revenue) is the sum of the monthly value of every `ACTIVE` or `PAST_DUE` subscription. Trials and paused subscriptions are not counted. Each price is turned into a monthly value: `MONTH` × 3 at 3000 is 1000, `YEAR` at 12000 is 1000, `WEEK` × 52 / 12, `DAY` × 365 / 12. Only the total is rounded.
+- **Currency:** money figures cover one currency. The `currency` query parameter picks it, and the default is the merchant's `defaultCurrency`. Subscription counts cover every currency.
+
+---
+
+### GET /analytics/summary
+
+The dashboard header numbers.
+
+**Query**
+
+| Field | Type | Notes |
+|---|---|---|
+| `currency` | string | 3 letters. Default: the merchant's currency |
+
+**Response `200 OK`**
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Summary retrieved successfully",
+  "data": {
+    "asOf": "2026-12-23T06:00:00.000Z",
+    "currency": "BDT",
+    "mrr": "182500.00",
+    "arr": "2190000.00",
+    "activeSubscriptions": 73,
+    "trialing": 9,
+    "pastDue": 4,
+    "paused": 2,
+    "newThisMonth": 11,
+    "canceledThisMonth": 2,
+    "renewalsNext30Days": 41,
+    "overdueInvoices": 5,
+    "overdueAmount": "11500.00"
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `mrr` | Current MRR in `currency` |
+| `arr` | `mrr` × 12 |
+| `activeSubscriptions`, `trialing`, `pastDue`, `paused` | Subscriptions in each status now |
+| `newThisMonth` | Subscriptions created this calendar month |
+| `canceledThisMonth` | Subscriptions canceled this calendar month |
+| `renewalsNext30Days` | `TRIALING`, `ACTIVE` or `PAST_DUE` subscriptions that bill in the next 30 days and are not set to cancel at period end |
+| `overdueInvoices` | `OVERDUE` invoices in `currency` |
+| `overdueAmount` | What is still unpaid on them (`total` − `amountPaid`) |
+
+---
+
+### GET /analytics/mrr
+
+MRR at the end of each month, oldest first. The current month shows MRR as of now. Past months are rebuilt from each subscription's event history, using the subscription's current price.
+
+**Query**
+
+| Field | Type | Notes |
+|---|---|---|
+| `months` | number | 1–24. Default 12. Includes the current month |
+| `currency` | string | 3 letters. Default: the merchant's currency |
+
+**Response `200 OK`**
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "MRR retrieved successfully",
+  "data": {
+    "asOf": "2026-12-23T06:00:00.000Z",
+    "currency": "BDT",
+    "months": [
+      { "month": "2026-10", "mrr": "3000.00", "activeSubscriptions": 2 },
+      { "month": "2026-11", "mrr": "4000.00", "activeSubscriptions": 3 },
+      { "month": "2026-12", "mrr": "3500.00", "activeSubscriptions": 2 }
+    ]
+  }
+}
+```
+
+`activeSubscriptions` counts `ACTIVE` and `PAST_DUE` subscriptions at that point, in every currency.
+
+---
+
+### GET /analytics/churn
+
+Cancellations and churn rate for each month, oldest first.
+
+**Query**: same as [GET /analytics/mrr](#get-analyticsmrr).
+
+**Response `200 OK`**
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Churn retrieved successfully",
+  "data": {
+    "asOf": "2026-12-23T06:00:00.000Z",
+    "currency": "BDT",
+    "months": [
+      { "month": "2026-11", "startingSubscriptions": 2, "newSubscriptions": 1, "cancellations": 0, "churned": 0, "churnRate": "0.00", "churnedMrr": "0.00" },
+      { "month": "2026-12", "startingSubscriptions": 3, "newSubscriptions": 1, "cancellations": 1, "churned": 1, "churnRate": "33.33", "churnedMrr": "500.00" }
+    ]
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `startingSubscriptions` | Subscriptions that were `ACTIVE`, `PAST_DUE` or `PAUSED` when the month began |
+| `newSubscriptions` | Subscriptions created in the month |
+| `cancellations` | Every cancellation in the month, trials included |
+| `churned` | Subscriptions that went from `ACTIVE`, `PAST_DUE` or `PAUSED` to `CANCELED` or `EXPIRED` in the month |
+| `churnRate` | `churned` / `startingSubscriptions` × 100, as a percentage string with two decimals. `null` when `startingSubscriptions` is 0 |
+| `churnedMrr` | The monthly value of the churned subscriptions in `currency` |
+
+---
+
+### GET /analytics/renewals
+
+Subscriptions that will bill in the next few days, soonest first: the dashboard's "upcoming renewals" list.
+
+**Query**
+
+| Field | Type | Notes |
+|---|---|---|
+| `days` | number | 1–90. Default 30 |
+| `page`, `limit` | number | See [Paging](#paging) |
+
+Includes `TRIALING`, `ACTIVE` and `PAST_DUE` subscriptions whose `nextBillingAt` falls between now and now + `days`, except those set to cancel at period end.
+
+**Response `200 OK`**
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Upcoming renewals retrieved successfully",
+  "data": [
+    {
+      "id": "cm5sub0001",
+      "status": "ACTIVE",
+      "amount": "2500.00",
+      "currency": "BDT",
+      "interval": "MONTH",
+      "intervalCount": 1,
+      "nextBillingAt": "2026-12-28T06:00:00.000Z",
+      "trialEnd": null,
+      "customer": { "id": "cm5cus0001", "name": "Karim Traders", "email": "billing@karim.com.bd" },
+      "plan": { "id": "cm5pln0001", "name": "Pro Monthly" }
+    }
+  ],
+  "meta": { "page": 1, "limit": 20, "total": 41, "totalPages": 3 }
+}
+```
 
 ---
 
