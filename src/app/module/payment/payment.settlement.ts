@@ -95,6 +95,24 @@ export interface SubscriptionActivation {
 }
 
 /**
+ * Locks the subscription row before checking sibling invoices, so concurrent settlements
+ * for the same subscription serialize instead of both observing the other as unpaid.
+ */
+async function lockSubscriptionForPayment(
+  tx: Prisma.TransactionClient,
+  merchantId: string,
+  subscriptionId: string,
+): Promise<Subscription | null> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "subscriptions"
+    WHERE "id" = ${subscriptionId} AND "merchantId" = ${merchantId}
+    FOR UPDATE
+  `;
+  if (rows.length === 0) return null;
+  return tx.subscription.findFirst({ where: { id: subscriptionId, merchantId } });
+}
+
+/**
  * Activates a PAST_DUE subscription only after full payment and only when no other
  * invoice for that subscription is still unpaid. Other statuses are never changed.
  */
@@ -106,9 +124,11 @@ export async function activateSubscriptionAfterFullPayment(
 ): Promise<SubscriptionActivation | null> {
   if (invoice.status !== "PAID") return null;
 
-  const subscription = await tx.subscription.findFirst({
-    where: { id: invoice.subscriptionId, merchantId: invoice.merchantId },
-  });
+  const subscription = await lockSubscriptionForPayment(
+    tx,
+    invoice.merchantId,
+    invoice.subscriptionId,
+  );
   if (!subscription || subscription.status !== "PAST_DUE") return null;
 
   const otherUnpaid = await tx.invoice.count({

@@ -10,6 +10,12 @@ import type { VerifiedWebhookEvent } from "../../src/app/module/gateway/gateway.
 import { startServer } from "../helpers/httpServer";
 import { apiCall, addInvoice, cleanupWorlds, createPaymentWorld, type PaymentWorld } from "../helpers/paymentFixtures";
 import { FakeStripeGateway, makeSignedStripeGateway } from "../helpers/fakeStripeGateway";
+import {
+  activateSubscriptionAfterFullPayment,
+  applyPaymentToInvoice,
+  lockInvoiceForPayment,
+  PAYMENT_TX_OPTIONS,
+} from "../../src/app/module/payment/payment.settlement";
 
 let server: Awaited<ReturnType<typeof startServer>>;
 let world: PaymentWorld;
@@ -184,6 +190,96 @@ describe("Stripe atomic settlement", () => {
       expect(await prisma.subscriptionEvent.count({ where: { subscriptionId: world.subscriptionId, type: "ACTIVATED" } })).toBe(0);
     },
   );
+
+  it("activates PAST_DUE after two invoices are paid concurrently", async () => {
+    const secondInvoice = await addInvoice(world, "concurrent-pay", { periodOffsetDays: 120 });
+    await prisma.subscription.update({ where: { id: world.subscriptionId }, data: { status: "PAST_DUE" } });
+    const first = await prisma.payment.create({
+      data: {
+        merchantId: world.merchantId,
+        invoiceId: world.invoiceId,
+        amount: new Prisma.Decimal("2875.00"),
+        currency: "BDT",
+        gateway: "STRIPE",
+        status: "PENDING",
+        gatewaySessionId: "cs_test_sub_race_1",
+      },
+    });
+    const second = await prisma.payment.create({
+      data: {
+        merchantId: world.merchantId,
+        invoiceId: secondInvoice.id,
+        amount: new Prisma.Decimal("2875.00"),
+        currency: "BDT",
+        gateway: "STRIPE",
+        status: "PENDING",
+        gatewaySessionId: "cs_test_sub_race_2",
+      },
+    });
+    const one = paidEvent(first, "cs_test_sub_race_1", { eventId: "evt_sub_race_1", paymentIntentId: "pi_sub_race_1" });
+    const two = paidEvent(second, "cs_test_sub_race_2", { eventId: "evt_sub_race_2", paymentIntentId: "pi_sub_race_2" });
+    fake.verifyAndRetrieveWebhook.mockImplementationOnce(async () => one).mockImplementationOnce(async () => two);
+
+    const payload = { id: "signed-test-event" };
+    const [a, b] = await Promise.all([
+      apiCall(server.baseUrl, "POST", "/webhooks/stripe", undefined, undefined, payload, { "stripe-signature": "sig" }),
+      apiCall(server.baseUrl, "POST", "/webhooks/stripe", undefined, undefined, payload, { "stripe-signature": "sig" }),
+    ]);
+
+    expect([a.status, b.status]).toEqual([200, 200]);
+    const [invoiceOne, invoiceTwo, subscription, events] = await Promise.all([
+      prisma.invoice.findUniqueOrThrow({ where: { id: world.invoiceId } }),
+      prisma.invoice.findUniqueOrThrow({ where: { id: secondInvoice.id } }),
+      prisma.subscription.findUniqueOrThrow({ where: { id: world.subscriptionId } }),
+      prisma.subscriptionEvent.findMany({ where: { subscriptionId: world.subscriptionId, type: "ACTIVATED" } }),
+    ]);
+    expect([invoiceOne.status, invoiceTwo.status]).toEqual(["PAID", "PAID"]);
+    expect(subscription.status).toBe("ACTIVE");
+    expect(events).toHaveLength(1);
+  });
+
+  it("serializes subscription activation across invoices to avoid a lost ACTIVATED transition", async () => {
+    const secondInvoice = await addInvoice(world, "activation-race", { periodOffsetDays: 150 });
+    await prisma.subscription.update({ where: { id: world.subscriptionId }, data: { status: "PAST_DUE" } });
+
+    let ready = 0;
+    let releaseBarrier!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      releaseBarrier = resolve;
+    });
+    const markReady = () => {
+      ready += 1;
+      if (ready === 2) releaseBarrier();
+    };
+    const paidAt = new Date("2027-01-05T10:00:00.000Z");
+
+    const settleInvoice = (invoiceId: string, paymentId: string) =>
+      prisma.$transaction(async (tx) => {
+        const invoice = await lockInvoiceForPayment(tx, world.merchantId, invoiceId);
+        if (!invoice) throw new Error("invoice missing");
+        const paid = await applyPaymentToInvoice(tx, invoice, invoice.total, paidAt);
+        markReady();
+        await barrier;
+        const activation = await activateSubscriptionAfterFullPayment(tx, paid, paymentId, paidAt);
+        // Hold this transaction open after activation so concurrent activation work
+        // cannot pass unless it waits for the subscription row lock.
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return activation;
+      }, PAYMENT_TX_OPTIONS);
+
+    const [firstActivation, secondActivation] = await Promise.all([
+      settleInvoice(world.invoiceId, "pay_activation_race_1"),
+      settleInvoice(secondInvoice.id, "pay_activation_race_2"),
+    ]);
+
+    const [subscription, events] = await Promise.all([
+      prisma.subscription.findUniqueOrThrow({ where: { id: world.subscriptionId } }),
+      prisma.subscriptionEvent.findMany({ where: { subscriptionId: world.subscriptionId, type: "ACTIVATED" } }),
+    ]);
+    expect([firstActivation, secondActivation].filter(Boolean)).toHaveLength(1);
+    expect(subscription.status).toBe("ACTIVE");
+    expect(events).toHaveLength(1);
+  });
 
   it("does not activate PAST_DUE while another invoice remains unpaid", async () => {
     await prisma.subscription.update({ where: { id: world.subscriptionId }, data: { status: "PAST_DUE" } });
@@ -439,6 +535,36 @@ describe("Stripe atomic settlement", () => {
       },
       { timeout: 20_000, interval: 500 },
     );
+  });
+
+  it("sends the receipt to the invoice email and marks it SENT", async () => {
+    const previousHost = config.smtp.host;
+    config.smtp.host = "smtp.test.local";
+    const sendMail = vi.spyOn(mailer, "sendMail").mockResolvedValue({ messageId: "smtp-test-1" });
+    try {
+      const { payment, sessionId } = await pendingPayment();
+      const res = await sendEvent(paidEvent(payment, sessionId, { eventId: "evt_receipt_sent" }));
+      expect(res.status).toBe(200);
+
+      await vi.waitFor(
+        async () => {
+          const notification = await prisma.notification.findFirstOrThrow({
+            where: { relatedEntityId: payment.id, type: "PAYMENT_RECEIPT" },
+          });
+          expect(notification.status).toBe("SENT");
+          expect(notification.error).toBeNull();
+          expect(notification.sentAt).not.toBeNull();
+        },
+        { timeout: 20_000, interval: 250 },
+      );
+      expect(sendMail).toHaveBeenCalledTimes(1);
+      expect(sendMail.mock.calls[0][0]).toMatchObject({
+        to: `customer-${world.run}@test.local`,
+        subject: "Payment receipt for invoice INV-" + world.run + "-1",
+      });
+    } finally {
+      config.smtp.host = previousHost;
+    }
   });
 
   it("keeps settlement committed when receipt email delivery fails", async () => {
