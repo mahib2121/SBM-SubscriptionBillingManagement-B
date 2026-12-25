@@ -29,6 +29,7 @@ model Payment {
   updatedAt DateTime @updatedAt
 
   @@unique([merchantId, gateway, gatewayTxnId])
+  @@unique([gateway, gatewaySessionId])
   @@unique([merchantId, idempotencyKey])
   @@index([merchantId, status, paidAt])
   @@index([status, createdAt]) // reconciliation of old PENDING sessions

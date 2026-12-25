@@ -3,13 +3,77 @@ import path from "path";
 
 dotenv.config({ path: path.join(process.cwd(), ".env") });
 
-const required = (name: string): string => {
-    const value = process.env[name]?.trim();
+const required = (name: string, env: NodeJS.ProcessEnv = process.env): string => {
+    const value = env[name]?.trim();
     if (!value) {
         throw new Error(`Missing required environment variable: ${name}`);
     }
     return value;
 };
+
+export interface StripeConfig {
+    enabled: boolean;
+    secretKey?: string;
+    webhookSecret?: string;
+    successUrl?: string;
+    cancelUrl?: string;
+}
+
+const STRIPE_KEYS = [
+    "STRIPE_MODE",
+    "STRIPE_SECRET_KEY",
+    "STRIPE_WEBHOOK_SECRET",
+    "STRIPE_SUCCESS_URL",
+    "STRIPE_CANCEL_URL",
+] as const;
+
+const validateUrl = (name: string, value: string, allowPlaceholder: boolean, isProduction: boolean): string => {
+    const candidate = allowPlaceholder ? value.replaceAll("{CHECKOUT_SESSION_ID}", "session_test") : value;
+    let url: URL;
+    try {
+        url = new URL(candidate);
+    } catch {
+        throw new Error(`${name} must be an absolute URL`);
+    }
+    const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && local && !isProduction)) {
+        throw new Error(`${name} must use HTTPS (HTTP is only allowed for localhost in development)`);
+    }
+    return value;
+};
+
+/** Parses and validates Stripe Test Mode configuration without logging any values. */
+export const parseStripeConfig = (env: NodeJS.ProcessEnv = process.env): StripeConfig => {
+    const present = STRIPE_KEYS.filter((key) => env[key]?.trim());
+    if (present.length === 0) return { enabled: false };
+    if (present.length !== STRIPE_KEYS.length) {
+        const missing = STRIPE_KEYS.filter((key) => !env[key]?.trim());
+        throw new Error(`Incomplete Stripe configuration. Missing: ${missing.join(", ")}`);
+    }
+
+    const mode = required("STRIPE_MODE", env);
+    if (mode !== "test") {
+        throw new Error("STRIPE_MODE must be test. Live Stripe mode is not supported.");
+    }
+
+    const secretKey = required("STRIPE_SECRET_KEY", env);
+    if (!/^(sk|rk)_test_/.test(secretKey) || /_live_/.test(secretKey)) {
+        throw new Error("STRIPE_SECRET_KEY must be a Stripe test-mode key");
+    }
+
+    const webhookSecret = required("STRIPE_WEBHOOK_SECRET", env);
+    if (!webhookSecret.startsWith("whsec_")) {
+        throw new Error("STRIPE_WEBHOOK_SECRET must be a Stripe webhook signing secret");
+    }
+
+    const isProduction = env.NODE_ENV === "production";
+    const successUrl = validateUrl("STRIPE_SUCCESS_URL", required("STRIPE_SUCCESS_URL", env), true, isProduction);
+    const cancelUrl = validateUrl("STRIPE_CANCEL_URL", required("STRIPE_CANCEL_URL", env), false, isProduction);
+
+    return { enabled: true, secretKey, webhookSecret, successUrl, cancelUrl };
+};
+
+const stripe = parseStripeConfig();
 
 export default {
     node_env: process.env.NODE_ENV,
@@ -28,4 +92,5 @@ export default {
         pass: process.env.SMTP_PASS,
         from: process.env.SMTP_FROM || "Billing <no-reply@localhost>",
     },
-}
+    stripe,
+};

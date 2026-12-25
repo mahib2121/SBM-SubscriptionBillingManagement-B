@@ -1,0 +1,18 @@
+{
+    "extends": "./tsconfig.json",
+    "include": [
+        "src/app/**/*.ts",
+        "tests/unit/stripe*.test.ts",
+        "tests/unit/payment*.test.ts",
+        "tests/integration/payment*.test.ts",
+        "tests/helpers/fakeStripeGateway.ts",
+        "tests/helpers/paymentFixtures.ts",
+        "tests/helpers/httpServer.ts"
+    ],
+    "exclude": [
+        "src/app/module/invoice/**",
+        "src/app/utils/invoice.utils.ts",
+        "node_modules",
+        "dist"
+    ]
+}
