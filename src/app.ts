@@ -1,6 +1,7 @@
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express, { Application, Request, Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import httpStatus from "http-status";
 import config from "./app/config";
 import { globalErrorHandler } from "./app/middleware/globalErrorHandler";
@@ -9,8 +10,10 @@ import { AnalyticsRoutes } from "./app/module/analytics/analytics.route";
 import { AuthRoutes } from "./app/module/auth/auth.route";
 import { CustomerRoutes } from "./app/module/customer/customer.route";
 import { PlanRoutes } from "./app/module/plan/plan.route";
+import { PaymentRoutes } from "./app/module/payment/payment.route";
 import { ProductRoutes } from "./app/module/product/product.route";
 import { SubscriptionRoutes } from "./app/module/subscription/subscription.route";
+import { WebhookRoutes } from "./app/module/webhook/webhook.route";
 
 const app: Application = express();
 
@@ -19,6 +22,22 @@ app.use(
     origin: config.frontend_url,
     credentials: true,
   }),
+);
+
+const stripeWebhookLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 300,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { success: false, error: { code: "RATE_LIMITED", message: "Too many webhook requests" } },
+});
+
+// Stripe must receive the exact bytes it signed. Mount this before all body parsers.
+app.use(
+  "/api/v1/webhooks/stripe",
+  stripeWebhookLimiter,
+  express.raw({ type: "application/json", limit: "1mb" }),
+  WebhookRoutes,
 );
 
 // Enable URL-encoded form data parsing
@@ -34,6 +53,7 @@ app.use("/api/v1/plans", PlanRoutes);
 app.use("/api/v1/customers", CustomerRoutes);
 app.use("/api/v1/subscriptions", SubscriptionRoutes);
 app.use("/api/v1/analytics", AnalyticsRoutes);
+app.use("/api/v1", PaymentRoutes);
 
 // Basic route
 app.get("/", async (_req: Request, res: Response) => {
