@@ -1,8 +1,10 @@
 # API endpoints
 
 Every endpoint the API serves today, with what it takes and what it returns.
-Only routes registered in `src/app.ts` are listed: **auth**, **products**, **plans**, **customers**, **subscriptions** and **analytics**.
-The other modules (invoices, payments and the rest) are still empty.
+Only routes registered in `src/app.ts` are documented in full: **auth**, **merchant**, **members**, **products**, **plans**, **customers**, **subscriptions**, **invoices**, **payments**, **webhooks** and **analytics**.
+[Not reachable yet](#not-reachable-yet) lists the ones the design document asks for that are not built.
+
+Last checked against the code: 2026-12-25.
 
 - Base URL: `http://localhost:<PORT>/api/v1`
 - Body format: JSON (`Content-Type: application/json`)
@@ -20,6 +22,14 @@ The other modules (invoices, payments and the rest) are still empty.
   - [GET /auth/me](#get-authme)
   - [POST /auth/refresh-token](#post-authrefresh-token)
   - [POST /auth/logout](#post-authlogout)
+- [Merchant](#merchant)
+  - [GET /merchant](#get-merchant)
+  - [PATCH /merchant](#patch-merchant)
+- [Team members](#team-members)
+  - [GET /members](#get-members)
+  - [POST /members](#post-members)
+  - [PATCH /members/:id](#patch-membersid)
+  - [DELETE /members/:id](#delete-membersid)
 - [Products](#products)
   - [GET /products](#get-products)
   - [POST /products](#post-products)
@@ -45,11 +55,24 @@ The other modules (invoices, payments and the rest) are still empty.
   - [POST /subscriptions/:id/cancel](#post-subscriptionsidcancel)
   - [POST /subscriptions/:id/pause](#post-subscriptionsidpause)
   - [POST /subscriptions/:id/resume](#post-subscriptionsidresume)
+- [Invoices](#invoices)
+  - [GET /invoices](#get-invoices)
+  - [GET /invoices/:id](#get-invoicesid)
+  - [GET /invoices/:id/pdf](#get-invoicesidpdf)
+  - [POST /invoices/:id/send](#post-invoicesidsend)
+  - [POST /invoices/:id/void](#post-invoicesidvoid)
+- [Payments](#payments)
+  - [GET /payments](#get-payments)
+  - [POST /invoices/:id/pay-link](#post-invoicesidpay-link)
+- [Webhooks](#webhooks)
+  - [POST /webhooks/stripe](#post-webhooksstripe)
 - [Analytics](#analytics)
   - [GET /analytics/summary](#get-analyticssummary)
   - [GET /analytics/mrr](#get-analyticsmrr)
   - [GET /analytics/churn](#get-analyticschurn)
   - [GET /analytics/renewals](#get-analyticsrenewals)
+- [Not reachable yet](#not-reachable-yet)
+- [API reference pages](#api-reference-pages)
 - [Enums](#enums)
 
 ---
@@ -294,6 +317,223 @@ Revokes the refresh token and clears both cookies.
 ```json
 { "success": true, "statusCode": 200, "message": "User logged out successfully", "data": null }
 ```
+
+---
+
+## Merchant
+
+The merchant's profile and billing settings. The merchant is always the one in `X-Merchant-Id`.
+
+Both endpoints need **Login** and **Merchant** (`Authorization` and `X-Merchant-Id`).
+
+### Merchant object
+
+| Field | Type | Notes |
+|---|---|---|
+| `id`, `name`, `slug` | string | |
+| `email`, `phone`, `address`, `logoUrl`, `vatNumber` | string or null | |
+| `defaultCurrency` | string | 3 letters, e.g. `"BDT"` |
+| `timezone` | string | IANA name. Default `"Asia/Dhaka"` |
+| `vatRate` | string | Percentage with two decimals, e.g. `"15.00"` |
+| `invoicePrefix` | string | Start of every invoice number, e.g. `"ACME"` |
+| `nextInvoiceSeq` | number | The next invoice's sequence number. Read-only |
+| `invoiceDueDays` | number | Days from issue to due date. Default 7 |
+| `isSandbox` | boolean | `true` turns on the simulation clock. Read-only |
+| `isActive` | boolean | Read-only |
+| `createdAt`, `updatedAt` | string | |
+
+---
+
+### GET /merchant
+
+**Access:** Any member
+
+**Response `200 OK`**
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Merchant retrieved successfully",
+  "data": {
+    "id": "cm5mer0001",
+    "name": "Acme Software Ltd",
+    "slug": "acme-software",
+    "email": "billing@acme.com.bd",
+    "phone": "01711000000",
+    "address": "House 12, Road 5, Dhanmondi, Dhaka",
+    "logoUrl": null,
+    "vatNumber": "BIN-000123456",
+    "defaultCurrency": "BDT",
+    "timezone": "Asia/Dhaka",
+    "vatRate": "15.00",
+    "invoicePrefix": "ACME",
+    "nextInvoiceSeq": 1,
+    "invoiceDueDays": 7,
+    "isSandbox": true,
+    "isActive": true,
+    "createdAt": "2026-12-20T04:00:00.000Z",
+    "updatedAt": "2026-12-23T10:00:00.000Z"
+  }
+}
+```
+
+**Errors:** `404 MERCHANT_NOT_FOUND`.
+
+---
+
+### PATCH /merchant
+
+Updates the merchant's settings. Send only the fields to change. Writes an ActivityLog entry (`merchant.update`).
+
+**Access:** OWNER
+
+**Body** (at least one field; unknown fields are rejected)
+
+| Field | Type | Rules |
+|---|---|---|
+| `name` | string | 1–200 characters |
+| `email` | string or null | Valid email, max 254; stored lowercase |
+| `phone` | string or null | Max 30 characters |
+| `address` | string or null | Max 500 characters |
+| `logoUrl` | string or null | Valid URL, max 500 |
+| `vatNumber` | string or null | Max 80 characters |
+| `defaultCurrency` | string | 3 letters; stored uppercase |
+| `timezone` | string | 1–100 characters |
+| `vatRate` | number or string | 0–100, at most 2 decimals |
+| `invoicePrefix` | string | 1–20 characters; stored uppercase |
+| `invoiceDueDays` | number | Whole number, 0–365 |
+
+```json
+{ "vatRate": 15, "invoicePrefix": "acme", "invoiceDueDays": 10 }
+```
+
+**Response `200 OK`**: the updated [merchant object](#merchant-object), with message `"Merchant updated successfully"`.
+
+**Errors:** `400` validation (including an empty body or an unknown field) · `403 INSUFFICIENT_ROLE` · `404 MERCHANT_NOT_FOUND`.
+
+---
+
+## Team members
+
+The users who can log in to this merchant, and invitations for new ones.
+
+All member endpoints need **Login** and **Merchant** (`Authorization` and `X-Merchant-Id`).
+
+### Member object
+
+```json
+{
+  "id": "cm5mem0001",
+  "userId": "cm5user0001",
+  "role": "OWNER",
+  "createdAt": "2026-12-20T04:00:00.000Z",
+  "updatedAt": "2026-12-20T04:00:00.000Z",
+  "user": {
+    "id": "cm5user0001",
+    "name": "Rahim Uddin",
+    "email": "rahim@acme.com.bd",
+    "phone": "01711000000",
+    "isActive": true,
+    "lastLoginAt": "2026-12-23T10:00:00.000Z"
+  }
+}
+```
+
+`id` is the membership id. Use it in `/members/:id`, not the user id.
+
+---
+
+### GET /members
+
+**Access:** OWNER, ADMIN
+
+**Query**
+
+| Field | Type | Notes |
+|---|---|---|
+| `page`, `limit` | number | See [Paging](#paging) |
+| `search` | string | Matches the user's name or email. Max 100 characters |
+| `role` | string | `OWNER` or `ADMIN` |
+
+Newest first.
+
+**Response `200 OK`**: a list of [member objects](#member-object) with `meta`. Message `"Members retrieved successfully"`.
+
+---
+
+### POST /members
+
+Invites someone by email. Creates a `PENDING` invitation that expires after 7 days and emails a link to `<FRONTEND_URL>/invitations/accept?token=...`. If `FRONTEND_URL` is not set, the email contains the raw token instead. A failed email does not fail the request. Writes an ActivityLog entry (`member.invite`).
+
+**Access:** OWNER
+
+**Body**
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `email` | string | yes | Valid email, max 254; stored lowercase |
+| `role` | string | no | `OWNER` or `ADMIN`. Default `ADMIN` |
+
+```json
+{ "email": "karim@acme.com.bd", "role": "ADMIN" }
+```
+
+**Response `201 Created`**
+
+```json
+{
+  "success": true,
+  "statusCode": 201,
+  "message": "Invitation sent successfully",
+  "data": {
+    "id": "cm5inv0001",
+    "merchantId": "cm5mer0001",
+    "email": "karim@acme.com.bd",
+    "role": "ADMIN",
+    "status": "PENDING",
+    "invitedById": "cm5user0001",
+    "expiresAt": "2027-01-01T10:00:00.000Z",
+    "createdAt": "2026-12-25T10:00:00.000Z"
+  }
+}
+```
+
+The token itself is never returned.
+
+**Errors:** `403 INSUFFICIENT_ROLE` · `409 MEMBER_ALREADY_EXISTS` · `409 INVITATION_ALREADY_EXISTS` (a pending, unexpired invitation for this email).
+
+> There is no endpoint to accept an invitation yet. See [Not reachable yet](#not-reachable-yet).
+
+---
+
+### PATCH /members/:id
+
+Changes a member's role. Writes an ActivityLog entry (`member.updateRole`). Sending the role the member already has changes nothing and returns the member.
+
+**Access:** OWNER
+
+**Body** (unknown fields are rejected)
+
+```json
+{ "role": "OWNER" }
+```
+
+**Response `200 OK`**: the updated [member object](#member-object). Message `"Member role updated successfully"`.
+
+**Errors:** `403 INSUFFICIENT_ROLE` · `404 MEMBER_NOT_FOUND` · `422 LAST_OWNER_REQUIRED` (demoting the only owner).
+
+---
+
+### DELETE /members/:id
+
+Removes a member from this merchant. The user account stays. Writes an ActivityLog entry (`member.remove`).
+
+**Access:** OWNER
+
+**Response `200 OK`**: the removed [member object](#member-object). Message `"Member removed successfully"`.
+
+**Errors:** `403 INSUFFICIENT_ROLE` · `404 MEMBER_NOT_FOUND` · `422 LAST_OWNER_REQUIRED` (removing the only owner).
 
 ---
 
@@ -1016,6 +1256,329 @@ Restarts a paused subscription with a fresh period from now.
 
 ---
 
+## Invoices
+
+A bill for one subscription period. Invoices are created by the billing job (not built yet), never through the API. Once `OPEN`, an invoice's lines, amounts and customer details never change; only its status, `amountPaid`, `pdfKey` and the paid and void times do.
+
+All invoice endpoints need **Login** and **Merchant** (`Authorization` and `X-Merchant-Id`).
+
+### Invoice object
+
+```json
+{
+  "id": "cm5inv0001",
+  "merchantId": "cm5mer0001",
+  "customerId": "cm5cus0001",
+  "subscriptionId": "cm5sub0001",
+  "number": "ACME-2027-0001",
+  "status": "OPEN",
+  "periodStart": "2027-01-02T18:00:00.000Z",
+  "periodEnd": "2027-02-02T18:00:00.000Z",
+  "currency": "BDT",
+  "subtotal": "2500.00",
+  "vatRate": "15.00",
+  "vatAmount": "375.00",
+  "total": "2875.00",
+  "amountPaid": "0.00",
+  "amountDue": "2875.00",
+  "billToName": "Karim Traders",
+  "billToEmail": "billing@karim.com.bd",
+  "billToCompany": "Karim Traders Ltd",
+  "billToAddress": "Agrabad, Chattogram",
+  "billToVatNumber": null,
+  "payToken": "3f9c1a52-8d0e-4c4b-9b8e-2f1d6a7c5e10",
+  "pdfKey": "invoices/cm5mer0001/cm5inv0001/issued.pdf",
+  "dueDate": "2027-01-09T18:00:00.000Z",
+  "issuedAt": "2027-01-02T18:00:00.000Z",
+  "paidAt": null,
+  "voidedAt": null,
+  "voidReason": null,
+  "lineItems": [
+    {
+      "id": "cm5lin0001",
+      "merchantId": "cm5mer0001",
+      "invoiceId": "cm5inv0001",
+      "description": "Pro Monthly (3 Jan 2027 - 3 Feb 2027)",
+      "quantity": 1,
+      "unitAmount": "2500.00",
+      "amount": "2500.00",
+      "sortOrder": 0,
+      "createdAt": "2027-01-02T18:00:00.000Z"
+    }
+  ],
+  "createdAt": "2027-01-02T18:00:00.000Z",
+  "updatedAt": "2027-01-02T18:00:00.000Z"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `number` | `<invoicePrefix>-<year>-<sequence>`, unique per merchant, with no gaps |
+| `vatAmount` | `subtotal` × `vatRate` / 100, rounded half up to 2 decimals. `vatRate` is copied from the merchant when the invoice is created |
+| `amountDue` | `total` − `amountPaid`. `"0.00"` when `VOID` |
+| `billTo*` | The customer's details copied when the invoice was created, so later edits to the customer don't change it |
+| `payToken` | Identifies the invoice in the public pay link |
+| `pdfKey` | Where the PDF is stored in Vercel Blob. `null` until the PDF has been generated and stored once |
+
+---
+
+### GET /invoices
+
+Newest first (by `issuedAt`, then `number`).
+
+**Access:** Any member
+
+**Query**
+
+| Field | Type | Notes |
+|---|---|---|
+| `page`, `limit` | number | See [Paging](#paging) |
+| `status` | string | One [`InvoiceStatus`](#enums) |
+| `customerId`, `subscriptionId` | string | |
+| `search` | string | Matches the invoice number, customer name or email. 1–100 characters |
+| `from`, `to` | string | `YYYY-MM-DD` on `issuedAt`, whole days in the merchant's timezone, both inclusive. `from` must not be after `to` |
+
+**Response `200 OK`**: a list of [invoice objects](#invoice-object) with `meta`. Message `"Invoices retrieved successfully"`.
+
+---
+
+### GET /invoices/:id
+
+**Access:** Any member
+
+**Response `200 OK`**: one [invoice object](#invoice-object). Message `"Invoice retrieved successfully"`.
+
+**Errors:** `404 INVOICE_NOT_FOUND`.
+
+---
+
+### GET /invoices/:id/pdf
+
+Downloads the invoice as an A4 PDF.
+
+**Access:** Any member
+
+**Response `200 OK`**: the file itself, not JSON.
+
+| Header | Value |
+|---|---|
+| `Content-Type` | `application/pdf` |
+| `Content-Disposition` | `attachment; filename="ACME-2027-0001.pdf"` |
+| `Cache-Control` | `private, no-store` |
+
+How it works:
+
+- The PDF shows the seller (merchant name, address, email, phone, VAT/BIN), the invoice number, issue date, due date and period, the bill-to details, the line items, subtotal, VAT and total. Dates are in the merchant's timezone.
+- It shows nothing that changes after issue, such as status or amount paid, so a stored copy never goes stale. A `VOID` invoice is the exception: it gets its own copy, stamped VOID.
+- The first download renders the PDF, saves it in the private Vercel Blob store at `invoices/<merchantId>/<invoiceId>/issued.pdf` (or `void.pdf`), and records that path in `pdfKey`. Later downloads read the stored copy.
+- The merchant details are read when the PDF is first generated. Changing the merchant's address later does not change a PDF that is already stored.
+- If Blob storage is not configured, or a storage call fails, the PDF is rendered fresh and still returned.
+- The built-in font covers Latin text only. Characters it cannot draw, such as Bangla, print as `?`.
+
+**Errors:** `404 INVOICE_NOT_FOUND` · `409 INVOICE_NOT_ISSUED` (a `DRAFT` invoice).
+
+---
+
+### POST /invoices/:id/send
+
+Emails the invoice to `billToEmail` with the PDF attached. The email has the total, amount due and due date, plus a pay link `<PAY_PAGE_URL>/<payToken>` when something is still owed and `PAY_PAGE_URL` is set.
+
+**Access:** OWNER, ADMIN
+
+**Body:** none.
+
+**Response `200 OK`**
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Invoice sent successfully",
+  "data": { "sentTo": "billing@karim.com.bd" }
+}
+```
+
+**Errors:** `404 INVOICE_NOT_FOUND` · `409 INVOICE_NOT_SENDABLE` (`DRAFT` or `VOID`) · `502 EMAIL_FAILED`.
+
+---
+
+### POST /invoices/:id/void
+
+Voids an invoice that nothing has been paid on. Writes an ActivityLog entry (`invoice.void`).
+
+**Access:** OWNER, ADMIN
+
+**Body** (unknown fields are rejected)
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `reason` | string | yes | 3–500 characters |
+
+```json
+{ "reason": "Issued to the wrong customer" }
+```
+
+**Response `200 OK`**: the updated [invoice object](#invoice-object), with `status: "VOID"`, `amountDue: "0.00"`, `voidedAt` and `voidReason`. Message `"Invoice voided successfully"`.
+
+**Errors:** `404 INVOICE_NOT_FOUND` · `409 INVOICE_NOT_VOIDABLE` (only an `OPEN` or `OVERDUE` invoice with `amountPaid` 0 can be voided).
+
+---
+
+## Payments
+
+Money received against invoices. Only Stripe checkout (test mode) works today. Manual payments and SSLCommerz are [not built yet](#not-reachable-yet).
+
+Both endpoints need **Login** and **Merchant** (`Authorization` and `X-Merchant-Id`).
+
+**Access:** OWNER, ADMIN
+
+### Payment object
+
+```json
+{
+  "id": "cm5pay0001",
+  "invoiceId": "cm5inv0001",
+  "invoice": { "id": "cm5inv0001", "number": "ACME-2027-0001", "status": "PAID" },
+  "amount": "2875.00",
+  "currency": "BDT",
+  "method": null,
+  "gateway": "STRIPE",
+  "status": "SUCCEEDED",
+  "gatewayTxnId": "pi_3Q...",
+  "gatewaySessionId": "cs_test_a1...",
+  "reference": null,
+  "note": null,
+  "failureReason": null,
+  "paidAt": "2027-01-05T08:00:00.000Z",
+  "createdAt": "2027-01-05T07:58:00.000Z",
+  "updatedAt": "2027-01-05T08:00:00.000Z"
+}
+```
+
+`method` is `null` for Stripe payments today: the webhook does not record which method the customer used. `paidAt` is the time of the Stripe event.
+
+`failureReason` is set when `status` is `FAILED`, for example `CHECKOUT_SESSION_EXPIRED`, `INVOICE_BALANCE_CHANGED` or `STRIPE_ASYNC_PAYMENT_FAILED`.
+
+---
+
+### GET /payments
+
+Payment history, newest first.
+
+**Query**
+
+| Field | Type | Notes |
+|---|---|---|
+| `page`, `limit` | number | See [Paging](#paging) |
+| `status` | string | `PENDING`, `SUCCEEDED`, `FAILED`, `REFUNDED` |
+| `gateway` | string | `MANUAL`, `SSLCOMMERZ`, `STRIPE` |
+| `method` | string | `CARD`, `BKASH`, `NAGAD`, `BANK_TRANSFER`, `CASH`, `CHEQUE` |
+| `invoiceId` | string | Payments for one invoice |
+| `search` | string | Matches `reference`, `gatewayTxnId`, `gatewaySessionId` or the invoice number. 1–100 characters |
+| `from`, `to` | string | `YYYY-MM-DD`, whole days in the merchant's timezone, on `createdAt` |
+
+**Response `200 OK`**: a list of [payment objects](#payment-object) with `meta`. Message `"Payments retrieved successfully"`.
+
+**Errors:** `400 INVALID_DATE_RANGE` (`from` is after `to`).
+
+---
+
+### POST /invoices/:id/pay-link
+
+Creates a Stripe Checkout session for what is still owed on an invoice and returns the URL to send the customer to. The amount and currency come from the stored invoice: `total` − `amountPaid`.
+
+Calling it again for the same invoice returns the same open session instead of creating a second one. If the session has expired, a new one is created. If a partial payment changed the balance, the old attempt is marked `FAILED` (`INVOICE_BALANCE_CHANGED`) and a new one is created for the new balance.
+
+**Headers**
+
+| Header | Required | Notes |
+|---|---|---|
+| `Idempotency-Key` | no | 1–255 visible ASCII characters. Repeating a key returns the same payment attempt. A key belongs to one invoice |
+
+**Body:** none.
+
+**Response `200 OK`**
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Payment link created",
+  "data": {
+    "payment": { "id": "cm5pay0001", "status": "PENDING" },
+    "checkout": {
+      "redirectUrl": "https://checkout.stripe.com/c/pay/cs_test_a1...",
+      "sessionId": "cs_test_a1..."
+    }
+  }
+}
+```
+
+The payment is settled later by the [Stripe webhook](#post-webhooksstripe), not by this call.
+
+**Errors**
+
+| Status | Code | When |
+|---|---|---|
+| 400 | – | Invalid `Idempotency-Key` |
+| 404 | `INVOICE_NOT_FOUND` | No such invoice in this merchant |
+| 409 | `INVOICE_NOT_PAYABLE` | Invoice is not `OPEN`, `PARTIALLY_PAID` or `OVERDUE`, or nothing is owed |
+| 409 | `INVOICE_BALANCE_CHANGED` | The balance changed while an attempt was pending. Ask again |
+| 409 | `IDEMPOTENCY_KEY_CONFLICT` | The key was used for another invoice or gateway |
+| 409 | `PAYMENT_ALREADY_COMPLETED` | That attempt already succeeded or was refunded |
+| 409 | `PAYMENT_PROCESSING` | Stripe already took the money and the webhook has not arrived yet |
+| 409 | `CHECKOUT_SESSION_EXPIRED` | The session for this `Idempotency-Key` expired. Use a new key |
+| 409 | `CHECKOUT_SESSION_UNAVAILABLE` | A new session could not be created. Try again |
+| 502 | `PAYMENT_GATEWAY_ERROR`, `PAYMENT_GATEWAY_MISMATCH` | Stripe failed, or returned a session that does not match the stored payment |
+| 503 | `PAYMENT_GATEWAY_UNAVAILABLE` | Stripe is not configured on this server (`STRIPE_*` variables) |
+
+> Invoices are not created by any endpoint yet (the billing job is not built), so this only works on invoices created in tests or seed data.
+
+---
+
+## Webhooks
+
+### POST /webhooks/stripe
+
+Receives Stripe events. Called by Stripe, not by the frontend.
+
+**Access:** Public. Checked with the `Stripe-Signature` header. Limited to 300 requests per minute.
+
+**Body:** the raw JSON Stripe sends. This route reads the raw bytes, so it is mounted before the JSON parser.
+
+Only test-mode events are accepted. The handled events are `checkout.session.completed`, `checkout.session.async_payment_succeeded` and `checkout.session.async_payment_failed`. For those, the server fetches the session from Stripe again before trusting it, then in one transaction:
+
+- stores the event once in `WebhookEvent` (a repeated event id is ignored),
+- marks the payment `SUCCEEDED` or `FAILED`,
+- on success, adds the amount to the invoice: `PAID` when fully paid, otherwise `PARTIALLY_PAID`,
+- if the invoice is now `PAID` and its subscription is `PAST_DUE` with no other unpaid invoices, sets the subscription back to `ACTIVE`,
+- queues a receipt email (a `Notification` row), which is sent after the transaction commits.
+
+Other event types are accepted and ignored.
+
+**Response `200 OK`**
+
+```json
+{ "success": true, "statusCode": 200, "message": "Webhook received", "data": { "received": true } }
+```
+
+`data` also has `"ignored": true` for an event type that is not handled, or `"duplicate": true` for an event already processed.
+
+**Errors**
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `RAW_BODY_REQUIRED` | The body was parsed before reaching the route |
+| 400 | `INVALID_WEBHOOK_SIGNATURE` | Missing or wrong `Stripe-Signature` |
+| 400 | `LIVE_MODE_NOT_SUPPORTED` | A live-mode event |
+| 400 | `INVALID_GATEWAY_RESPONSE` | The event has no Checkout Session |
+| 429 | `RATE_LIMITED` | More than 300 requests in a minute. This one error uses a different shape: `{ "success": false, "error": { "code": "RATE_LIMITED", "message": "..." } }` |
+| 500 | `WEBHOOK_PROCESSING_FAILED` | Saving failed and everything was rolled back. Stripe retries |
+| 502 | `PAYMENT_GATEWAY_ERROR` | Could not fetch the session from Stripe |
+| 503 | `PAYMENT_GATEWAY_UNAVAILABLE` | Stripe is not configured on this server |
+
+---
+
 ## Analytics
 
 Read-only figures for the merchant dashboard.
@@ -1190,15 +1753,49 @@ Includes `TRIALING`, `ACTIVE` and `PAST_DUE` subscriptions whose `nextBillingAt`
 
 ---
 
+## Not reachable yet
+
+### In the design document, not built
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | /invoices/:id/payments | Record a manual payment (bank transfer, cash, cheque) |
+| GET / PUT | /gateways/:gateway | View or save gateway credentials |
+| POST | /webhooks/sslcommerz | SSLCommerz callback (IPN) |
+| POST | /subscriptions/:id/change-plan | Switch plan from the next period |
+| GET / POST | /simulation/clock | Read or move the simulated date |
+| POST | /simulation/run-billing | Run the billing job now for this merchant |
+| GET | /activity | Activity log |
+| – | Accept invitation | No endpoint yet for the link sent by [POST /members](#post-members) |
+| – | Hosted pay page | Public page where a customer pays one invoice without logging in |
+
+---
+
+## API reference pages
+
+| Path | What it is |
+|---|---|
+| `GET /openapi.json` | OpenAPI 3.1 spec of the API |
+| `GET /docs` | Interactive API reference (Scalar) built from that spec |
+
+These are served at the root, not under `/api/v1`.
+
+---
+
 ## Enums
 
 | Enum | Values |
 |---|---|
 | `MerchantRole` | `OWNER`, `ADMIN` |
 | `PlatformRole` | `USER`, `PLATFORM_ADMIN` |
+| `InvitationStatus` | `PENDING`, `ACCEPTED`, `EXPIRED`, `REVOKED` |
 | `BillingInterval` | `DAY`, `WEEK`, `MONTH`, `YEAR` |
 | `SubscriptionStatus` | `TRIALING`, `ACTIVE`, `PAST_DUE`, `PAUSED`, `CANCELED`, `EXPIRED` |
 | `SubscriptionEventType` | `CREATED`, `TRIAL_STARTED`, `TRIAL_ENDED`, `ACTIVATED`, `RENEWED`, `PAST_DUE`, `PAUSED`, `RESUMED`, `PLAN_CHANGED`, `CANCEL_SCHEDULED`, `CANCELED`, `EXPIRED` |
+| `InvoiceStatus` | `DRAFT`, `OPEN`, `PARTIALLY_PAID`, `PAID`, `OVERDUE`, `VOID` |
+| `PaymentStatus` | `PENDING`, `SUCCEEDED`, `FAILED`, `REFUNDED` |
+| `PaymentGateway` | `MANUAL`, `SSLCOMMERZ`, `STRIPE` |
+| `PaymentMethod` | `CARD`, `BKASH`, `NAGAD`, `BANK_TRANSFER`, `CASH`, `CHEQUE` |
 
 ### Subscription status changes available today
 
@@ -1210,4 +1807,4 @@ create ──► TRIALING ──┐
    any except CANCELED / EXPIRED ── cancel (immediately) ──► CANCELED
 ```
 
-`PAST_DUE` and `EXPIRED`, and the move from `TRIALING` to `ACTIVE` when a trial ends, will come from the billing job, which isn't built yet.
+A `PAST_DUE` subscription goes back to `ACTIVE` when the [Stripe webhook](#post-webhooksstripe) settles its last unpaid invoice. Nothing sets `PAST_DUE` yet, though. That, `EXPIRED`, and the move from `TRIALING` to `ACTIVE` when a trial ends will come from the billing job, which isn't built yet.
