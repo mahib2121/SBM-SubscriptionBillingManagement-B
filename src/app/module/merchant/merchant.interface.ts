@@ -20,3 +20,17 @@ export type TMerchant = {
   createdAt: Date;
   updatedAt: Date;
 };
+
+export type TMerchantUpdateInput = {
+  name?: string;
+  email?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  logoUrl?: string | null;
+  vatNumber?: string | null;
+  defaultCurrency?: string;
+  timezone?: string;
+  vatRate?: string | number;
+  invoicePrefix?: string;
+  invoiceDueDays?: number;
+};

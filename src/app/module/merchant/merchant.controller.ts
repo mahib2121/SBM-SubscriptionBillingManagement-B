@@ -15,6 +15,22 @@ const get = catchAsync(async (req: Request, res: Response) => {
   })
 })
 
+const update = catchAsync(async (req: Request, res: Response) => {
+  const result = await MerchantService.update(
+    req.tenant!.merchantId,
+    req.user!.userId,
+    req.body,
+  )
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: 'Merchant updated successfully',
+    data: result,
+  })
+})
+
 export const MerchantController = {
   get,
+  update,
 }
