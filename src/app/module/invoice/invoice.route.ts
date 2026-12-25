@@ -1,9 +1,21 @@
-import { Router } from 'express'
-import { auth } from '../../middleware/checkAuth'
-import { validateRequest } from '../../middleware/validateRequest'
-import { InvoiceController } from './invoice.controller'
-import { InvoiceValidation } from './invoice.validation'
+import { Router } from "express";
+import { requireRole } from "../../shared/auth";
+import { createInvoiceControllers } from "./invoice.controller";
+import type { InvoiceDeps } from "./invoice.interface";
 
-const router = Router()
+export function invoiceRoutes(deps: InvoiceDeps) {
+  const router = Router();
+  const controller = createInvoiceControllers(deps);
+  const read = requireRole("OWNER", "ADMIN", "FINANCE", "VIEWER");
+  const manage = requireRole("OWNER", "ADMIN", "FINANCE");
+  const voiders = requireRole("OWNER", "FINANCE");
 
-export const InvoiceRoutes = router
+  router.get("/", read, controller.getAllInvoices);
+  router.get("/:id", read, controller.getSingleInvoice);
+  router.get("/:id/pdf", read, controller.downloadInvoicePdf);
+  router.post("/:id/send", manage, controller.sendInvoice);
+  router.post("/:id/void", voiders, controller.voidInvoice);
+  router.post("/:id/pay-link", manage, controller.createPayLink);
+
+  return router;
+}
