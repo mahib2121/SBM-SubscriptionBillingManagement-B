@@ -1,8 +1,17 @@
-import { Request, Response } from 'express'
-import httpStatus from 'http-status'
-import { AppError } from '../../errors/AppError'
-import { catchAsync } from '../../utils/catchAsync'
-import { sendResponse } from '../../utils/sendResponse'
-import { PayService } from './pay.service'
+import type { Request, Response } from "express";
+import httpStatus from "http-status";
+import { catchAsync } from "../../utils/catchAsync";
+import { sendResponse } from "../../utils/sendResponse";
+import { PayService } from "./pay.service";
 
-export const PayController = {}
+const getPayPage = catchAsync(async (req: Request, res: Response) => {
+  const data = await PayService.getPayPage(String(req.params.payToken));
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: "Invoice retrieved", data });
+});
+
+const startCheckout = catchAsync(async (req: Request, res: Response) => {
+  const data = await PayService.startCheckout(String(req.params.payToken));
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: "Checkout started", data });
+});
+
+export const PayController = { getPayPage, startCheckout };
