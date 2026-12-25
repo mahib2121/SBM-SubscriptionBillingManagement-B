@@ -1,9 +1,11 @@
+import { apiReference } from "@scalar/express-api-reference";
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express, { Application, Request, Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import httpStatus from "http-status";
 import config from "./app/config";
+import { openApiSpec } from "./app/docs/openapi";
 import { globalErrorHandler } from "./app/middleware/globalErrorHandler";
 import { notFound } from "./app/middleware/notFound";
 import { AnalyticsRoutes } from "./app/module/analytics/analytics.route";
@@ -58,6 +60,17 @@ app.use("/api/v1/customers", CustomerRoutes);
 app.use("/api/v1/subscriptions", SubscriptionRoutes);
 app.use("/api/v1/analytics", AnalyticsRoutes);
 app.use("/api/v1", PaymentRoutes);
+
+app.get("/openapi.json", (_req: Request, res: Response) => {
+  res.json(openApiSpec);
+});
+
+app.use(
+  "/docs",
+  apiReference({
+    url: "/openapi.json",
+  }),
+);
 
 // Basic route
 app.get("/", async (_req: Request, res: Response) => {
