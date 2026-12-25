@@ -93,4 +93,14 @@ export default {
         from: process.env.SMTP_FROM || "Billing <no-reply@localhost>",
     },
     stripe,
+    // Public page where a customer pays one invoice; the link is `${pay_page_url}/${invoice.payToken}`.
+    // Without it, invoice emails go out with no pay link.
+    pay_page_url: process.env.PAY_PAGE_URL?.trim().replace(/\/+$/, "") || undefined,
+    // Vercel Blob (private store) for invoice PDFs. On Vercel the SDK signs in with OIDC
+    // (BLOB_STORE_ID + VERCEL_OIDC_TOKEN, added when the store is connected to the project);
+    // elsewhere it uses BLOB_READ_WRITE_TOKEN. Without either, PDFs are rendered on every
+    // download and not stored.
+    blob: {
+        enabled: Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim() || process.env.BLOB_STORE_ID?.trim()),
+    },
 };

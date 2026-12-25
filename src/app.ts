@@ -11,6 +11,7 @@ import { notFound } from "./app/middleware/notFound";
 import { AnalyticsRoutes } from "./app/module/analytics/analytics.route";
 import { AuthRoutes } from "./app/module/auth/auth.route";
 import { CustomerRoutes } from "./app/module/customer/customer.route";
+import { InvoiceRoutes } from "./app/module/invoice/invoice.route";
 import { MemberRoutes } from "./app/module/member/member.route";
 import { MerchantRoutes } from "./app/module/merchant/merchant.route";
 import { PlanRoutes } from "./app/module/plan/plan.route";
@@ -58,6 +59,7 @@ app.use("/api/v1/products", ProductRoutes);
 app.use("/api/v1/plans", PlanRoutes);
 app.use("/api/v1/customers", CustomerRoutes);
 app.use("/api/v1/subscriptions", SubscriptionRoutes);
+app.use("/api/v1/invoices", InvoiceRoutes);
 app.use("/api/v1/analytics", AnalyticsRoutes);
 app.use("/api/v1", PaymentRoutes);
 
