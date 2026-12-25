@@ -1,9 +1,10 @@
 import { Router } from 'express'
 import { auth } from '../../middleware/checkAuth'
-import { validateRequest } from '../../middleware/validateRequest'
+import { checkTenant } from '../../middleware/checkTenant'
 import { MerchantController } from './merchant.controller'
-import { MerchantValidation } from './merchant.validation'
 
 const router = Router()
+router.use(auth(), checkTenant)
+router.get('/', MerchantController.get)
 
 export const MerchantRoutes = router
