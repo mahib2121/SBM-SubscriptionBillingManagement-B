@@ -9,6 +9,8 @@ import { notFound } from "./app/middleware/notFound";
 import { AnalyticsRoutes } from "./app/module/analytics/analytics.route";
 import { AuthRoutes } from "./app/module/auth/auth.route";
 import { CustomerRoutes } from "./app/module/customer/customer.route";
+import { MemberRoutes } from "./app/module/member/member.route";
+import { MerchantRoutes } from "./app/module/merchant/merchant.route";
 import { PlanRoutes } from "./app/module/plan/plan.route";
 import { PaymentRoutes } from "./app/module/payment/payment.route";
 import { ProductRoutes } from "./app/module/product/product.route";
@@ -48,6 +50,8 @@ app.use(express.json());
 app.use(cookieParser());
 
 app.use("/api/v1/auth", AuthRoutes);
+app.use("/api/v1/merchant", MerchantRoutes);
+app.use("/api/v1/members", MemberRoutes);
 app.use("/api/v1/products", ProductRoutes);
 app.use("/api/v1/plans", PlanRoutes);
 app.use("/api/v1/customers", CustomerRoutes);
