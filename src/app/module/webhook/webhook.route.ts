@@ -1,9 +1,8 @@
-import { Router } from 'express'
-import { auth } from '../../middleware/checkAuth'
-import { validateRequest } from '../../middleware/validateRequest'
-import { WebhookController } from './webhook.controller'
-import { WebhookValidation } from './webhook.validation'
+import { Router } from "express";
+import { WebhookController } from "./webhook.controller";
 
-const router = Router()
+const router = Router();
 
-export const WebhookRoutes = router
+router.post("/", WebhookController.handleStripe);
+
+export const WebhookRoutes = router;

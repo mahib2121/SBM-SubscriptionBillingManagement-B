@@ -1,3 +1,5 @@
-// Types shared inside or outside the webhook module.
-
-export {}
+export interface WebhookAck {
+  received: true;
+  ignored?: boolean;
+  duplicate?: boolean;
+}

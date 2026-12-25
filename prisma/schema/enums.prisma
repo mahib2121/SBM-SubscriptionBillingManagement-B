@@ -90,6 +90,7 @@ enum PaymentStatus {
 enum PaymentGateway {
   MANUAL
   SSLCOMMERZ
+  STRIPE
 }
 
 // ─── Notifications ───────────────────────────────────────
