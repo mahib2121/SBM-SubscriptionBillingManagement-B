@@ -19,6 +19,7 @@ import { PaymentRoutes } from "./app/module/payment/payment.route";
 import { ProductRoutes } from "./app/module/product/product.route";
 import { SubscriptionRoutes } from "./app/module/subscription/subscription.route";
 import { WebhookRoutes } from "./app/module/webhook/webhook.route";
+import { PayRoutes } from "./app/module/pay/pay.route";
 
 const app: Application = express();
 
@@ -62,6 +63,7 @@ app.use("/api/v1/subscriptions", SubscriptionRoutes);
 app.use("/api/v1/invoices", InvoiceRoutes);
 app.use("/api/v1/analytics", AnalyticsRoutes);
 app.use("/api/v1", PaymentRoutes);
+app.use("/api/v1/pay", PayRoutes);
 
 app.get("/openapi.json", (_req: Request, res: Response) => {
   res.json(openApiSpec);
