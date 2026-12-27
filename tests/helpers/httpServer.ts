@@ -9,7 +9,7 @@ export const startServer = async (app: Application) => {
     })
     const { port } = server.address() as AddressInfo
     return {
-        baseUrl: `http://127.0.0.1:${port}`,
+        baseUrl: `https://ledgerly-express-backend.vercel.app`,
         close: () => new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve()))),
     }
 }
