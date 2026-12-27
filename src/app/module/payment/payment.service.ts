@@ -1,18 +1,36 @@
-import { Prisma, type Invoice, type Payment, type PaymentStatus } from "../../../generated/prisma/client";
+import { Prisma, type Invoice, type Payment, type PaymentStatus, type Subscription } from "../../../generated/prisma/client";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../errors/AppError";
 import { logActivity } from "../../utils/activityLog";
+import { getNow } from "../../utils/clock";
 import { paginationHelper } from "../../utils/pagination";
 import { zonedTimeToUtc } from "../../utils/timezone";
-import type { PaymentGatewayAdapter, VerifiedCheckoutSession } from "../gateway/gateway.interface";
+import type {
+  PaymentGatewayAdapter,
+  VerifiedCheckoutSession,
+  VerifiedWebhookEvent,
+} from "../gateway/gateway.interface";
 import { getStripeGateway } from "../gateway/gateway.service";
 import { toStripeMinorUnits } from "../gateway/stripe-currency";
-import type { CreatePayLinkInput, PaymentListQuery, PaymentWithInvoice, PayLinkResult } from "./payment.interface";
+import { NotificationService } from "../notification/notification.service";
+import { settleVerifiedStripeEvent } from "./payment.event";
+import { deliverPaymentReceipt } from "./payment.receipt";
+import type {
+  CreatePayLinkInput,
+  PaymentListQuery,
+  PaymentWithInvoice,
+  PayLinkResult,
+  RecordManualPaymentInput,
+  RecordManualPaymentResult,
+} from "./payment.interface";
 import {
+  activateSubscriptionAfterFullPayment,
+  applyPaymentToInvoice,
   assertInvoicePayable,
   lockInvoiceForPayment,
   payableBalance,
   PAYMENT_TX_OPTIONS,
+  validateSettlementAmount,
 } from "./payment.settlement";
 
 type Reservation = { payment: PaymentWithInvoice; keyOwned: boolean };
@@ -368,9 +386,333 @@ async function listPayments(merchantId: string, query: PaymentListQuery) {
   return { rows: rows.map(toPaymentDto), meta: paginationHelper.getMeta(pagination, total) };
 }
 
+function parsePaidAt(paidAt: string | undefined, timeZone: string, fallback: Date): Date {
+  if (!paidAt) return fallback;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(paidAt)) {
+    const [year, month, date] = paidAt.split("-").map(Number);
+    return zonedTimeToUtc({ year, month, day: date, hour: 12, minute: 0, second: 0, millisecond: 0 }, timeZone);
+  }
+  return new Date(paidAt);
+}
+
+function formatManualPaymentResult(
+  payment: Payment,
+  invoice: Invoice,
+  subscription: Pick<Subscription, "id" | "status"> | null,
+): RecordManualPaymentResult {
+  return {
+    payment: {
+      id: payment.id,
+      amount: payment.amount.toFixed(2),
+      currency: payment.currency.trim(),
+      method: payment.method,
+      gateway: payment.gateway,
+      status: payment.status,
+      reference: payment.reference,
+      note: payment.note,
+      paidAt: payment.paidAt,
+    },
+    invoice: {
+      id: invoice.id,
+      number: invoice.number,
+      status: invoice.status,
+      amountPaid: invoice.amountPaid.toFixed(2),
+      amountDue: (invoice.status === "VOID" ? new Prisma.Decimal(0) : payableBalance(invoice)).toFixed(2),
+      total: invoice.total.toFixed(2),
+    },
+    subscription: subscription ? { id: subscription.id, status: subscription.status } : null,
+  };
+}
+
+const escapeReceiptHtml = (value: string): string =>
+  value.replace(/[&<>"']/g, (char) => {
+    switch (char) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      default:
+        return "&#39;";
+    }
+  });
+
+async function recordManualPayment(
+  input: RecordManualPaymentInput,
+): Promise<{ replayed: boolean; result: RecordManualPaymentResult }> {
+  const merchant = await prisma.merchant.findFirst({
+    where: { id: input.merchantId, deletedAt: null, isActive: true },
+    select: { id: true, timezone: true },
+  });
+  if (!merchant) throw new AppError(404, "Merchant not found", "MERCHANT_NOT_FOUND");
+
+  const loadReplay = async (tx: Prisma.TransactionClient = prisma) => {
+    if (!input.idempotencyKey) return null;
+    const existing = await tx.payment.findUnique({
+      where: {
+        merchantId_idempotencyKey: {
+          merchantId: input.merchantId,
+          idempotencyKey: input.idempotencyKey,
+        },
+      },
+      include: {
+        invoice: {
+          include: {
+            subscription: { select: { id: true, status: true } },
+          },
+        },
+      },
+    });
+    if (!existing) return null;
+    if (existing.gateway !== "MANUAL" || existing.invoiceId !== input.invoiceId) {
+      throw new AppError(409, "Idempotency-Key was already used for another payment", "IDEMPOTENCY_KEY_CONFLICT");
+    }
+    return formatManualPaymentResult(existing, existing.invoice, existing.invoice.subscription);
+  };
+
+  let receiptContext: {
+    billToEmail: string;
+    billToName: string;
+    invoiceNumber: string;
+    paymentId: string;
+    amountText: string;
+  } | null = null;
+
+  try {
+    const outcome = await prisma.$transaction(async (tx) => {
+      const replay = await loadReplay(tx);
+      if (replay) {
+        return { replayed: true, result: replay };
+      }
+
+      const invoice = await lockInvoiceForPayment(tx, input.merchantId, input.invoiceId);
+      if (!invoice) throw new AppError(404, "Invoice not found", "INVOICE_NOT_FOUND");
+
+      assertInvoicePayable(invoice);
+      const amount = new Prisma.Decimal(input.amount);
+      validateSettlementAmount(invoice, amount);
+
+      const now = await getNow(input.merchantId, tx);
+      const paidAtDate = parsePaidAt(input.paidAt, merchant.timezone, now);
+
+      const payment = await tx.payment.create({
+        data: {
+          merchantId: input.merchantId,
+          invoiceId: invoice.id,
+          amount,
+          currency: invoice.currency,
+          method: input.method,
+          gateway: "MANUAL",
+          status: "SUCCEEDED",
+          idempotencyKey: input.idempotencyKey ?? null,
+          reference: input.reference?.trim() || null,
+          note: input.note?.trim() || null,
+          recordedById: input.actorUserId,
+          paidAt: paidAtDate,
+        },
+      });
+
+      const updatedInvoice = await applyPaymentToInvoice(tx, invoice, amount, paidAtDate);
+      const activation = await activateSubscriptionAfterFullPayment(tx, updatedInvoice, payment.id, now);
+      const subscription =
+        activation?.subscription ??
+        (await tx.subscription.findFirst({
+          where: { id: updatedInvoice.subscriptionId, merchantId: input.merchantId },
+          select: { id: true, status: true },
+        }));
+
+      await logActivity(tx, {
+        merchantId: input.merchantId,
+        actorUserId: input.actorUserId,
+        action: "payment.record_manual",
+        entityType: "Payment",
+        entityId: payment.id,
+        after: {
+          paymentId: payment.id,
+          invoiceId: updatedInvoice.id,
+          amount: amount.toFixed(2),
+          currency: updatedInvoice.currency.trim(),
+          method: input.method,
+          reference: payment.reference,
+          invoiceStatus: updatedInvoice.status,
+        },
+      });
+
+      receiptContext = {
+        billToEmail: updatedInvoice.billToEmail,
+        billToName: updatedInvoice.billToName,
+        invoiceNumber: updatedInvoice.number,
+        paymentId: payment.id,
+        amountText: `${payment.currency.trim()} ${payment.amount.toFixed(2)}`,
+      };
+
+      return {
+        replayed: false,
+        result: formatManualPaymentResult(payment, updatedInvoice, subscription),
+      };
+    }, PAYMENT_TX_OPTIONS);
+
+    if (!outcome.replayed && receiptContext) {
+      const ctx: {
+        billToEmail: string;
+        billToName: string;
+        invoiceNumber: string;
+        paymentId: string;
+        amountText: string;
+      } = receiptContext;
+      const subject = `Payment receipt for invoice ${ctx.invoiceNumber}`;
+      const text =
+        `Hello ${ctx.billToName},\n\n` +
+        `We received your payment of ${ctx.amountText} for invoice ${ctx.invoiceNumber}.\n` +
+        `Payment reference: ${ctx.paymentId}\n\nThank you.`;
+      const html =
+        `<p>Hello ${escapeReceiptHtml(ctx.billToName)},</p>` +
+        `<p>We received your payment of <strong>${escapeReceiptHtml(ctx.amountText)}</strong> for invoice ` +
+        `<strong>${escapeReceiptHtml(ctx.invoiceNumber)}</strong>.</p>` +
+        `<p>Payment reference: ${escapeReceiptHtml(ctx.paymentId)}</p>`;
+
+      await NotificationService.sendEmail({
+        merchantId: input.merchantId,
+        type: "PAYMENT_RECEIPT",
+        recipient: ctx.billToEmail,
+        relatedEntityType: "Payment",
+        relatedEntityId: ctx.paymentId,
+        rethrowOnError: false,
+        mail: { subject, text, html },
+      });
+    }
+
+    return outcome;
+  } catch (error) {
+    if (isUniqueError(error) && input.idempotencyKey) {
+      const replay = await loadReplay();
+      if (replay) return { replayed: true, result: replay };
+    }
+    throw error;
+  }
+}
+
+/**
+ * Server-verified Stripe Checkout Session reconciliation.
+ * Retrieves the session directly from Stripe using the server's secret key (never trusting
+ * client parameters) and runs the idempotent settlement transaction when paid.
+ */
+async function reconcileStripeSession(sessionId: string): Promise<{
+  settled: boolean;
+  sessionStatus: string | null;
+  paymentStatus: string;
+  payment: Payment | null;
+  invoiceId: string | null;
+  merchantId: string | null;
+}> {
+  const gateway = getStripeGateway();
+  let session;
+  try {
+    session = await gateway.retrievePaymentSession(sessionId);
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError(404, "Checkout session not found", "SESSION_NOT_FOUND");
+  }
+
+  let existing = await prisma.payment.findFirst({
+    where: { gateway: "STRIPE", gatewaySessionId: session.id },
+    include: paymentTx,
+  });
+  if (!existing && session.metadata.paymentId) {
+    existing = await prisma.payment.findFirst({
+      where: { id: session.metadata.paymentId, gateway: "STRIPE" },
+      include: paymentTx,
+    });
+  }
+
+  if (!existing) {
+    return {
+      settled: false,
+      sessionStatus: session.status,
+      paymentStatus: session.paymentStatus,
+      payment: null,
+      invoiceId: null,
+      merchantId: null,
+    };
+  }
+
+  if (existing.status === "SUCCEEDED") {
+    return {
+      settled: true,
+      sessionStatus: session.status,
+      paymentStatus: session.paymentStatus,
+      payment: existing,
+      invoiceId: existing.invoiceId,
+      merchantId: existing.merchantId,
+    };
+  }
+
+  if (session.paymentStatus === "paid") {
+    const syntheticEvent: VerifiedWebhookEvent = {
+      eventId: `reconcile:${session.id}`,
+      eventType: "checkout.session.completed",
+      eventCreated: new Date(),
+      livemode: false,
+      payload: { source: "verify_session", sessionId: session.id },
+      session,
+    };
+
+    const outcome = await prisma.$transaction(
+      async (tx) => settleVerifiedStripeEvent(tx, syntheticEvent),
+      PAYMENT_TX_OPTIONS,
+    );
+
+    if (outcome.receipt) {
+      await deliverPaymentReceipt(outcome.receipt);
+    }
+
+    const refreshed = await prisma.payment.findFirst({
+      where: { id: existing.id, merchantId: existing.merchantId },
+    });
+
+    return {
+      settled: outcome.error === null && refreshed?.status === "SUCCEEDED",
+      sessionStatus: session.status,
+      paymentStatus: session.paymentStatus,
+      payment: refreshed ?? existing,
+      invoiceId: existing.invoiceId,
+      merchantId: existing.merchantId,
+    };
+  }
+
+  if (session.status === "expired" && existing.status === "PENDING") {
+    await markExpired(existing);
+    const refreshed = await prisma.payment.findFirst({
+      where: { id: existing.id, merchantId: existing.merchantId },
+    });
+    return {
+      settled: false,
+      sessionStatus: session.status,
+      paymentStatus: session.paymentStatus,
+      payment: refreshed ?? existing,
+      invoiceId: existing.invoiceId,
+      merchantId: existing.merchantId,
+    };
+  }
+
+  return {
+    settled: false,
+    sessionStatus: session.status,
+    paymentStatus: session.paymentStatus,
+    payment: existing,
+    invoiceId: existing.invoiceId,
+    merchantId: existing.merchantId,
+  };
+}
+
 export const PaymentService = {
   createPayLink,
   listPayments,
+  recordManualPayment,
+  reconcileStripeSession,
   toPaymentDto,
 };
 

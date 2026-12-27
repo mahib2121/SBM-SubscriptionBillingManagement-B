@@ -16,4 +16,10 @@ export const MemberValidation = {
   updateRole: z.object({
     role: z.enum(MerchantRole),
   }).strict(),
+  invitationTokenParam: z.object({
+    token: z.string().trim().min(16).max(256),
+  }),
+  acceptInvitation: z.object({
+    token: z.string().trim().min(16).max(256),
+  }).strict(),
 }

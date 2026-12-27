@@ -14,4 +14,21 @@ const startCheckout = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: httpStatus.OK, success: true, message: "Checkout started", data });
 });
 
-export const PayController = { getPayPage, startCheckout };
+const getPayPdf = catchAsync(async (req: Request, res: Response) => {
+  const { filename, content } = await PayService.getPayPdf(String(req.params.payToken));
+  res
+    .status(httpStatus.OK)
+    .set({
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Cache-Control": "private, no-store",
+    })
+    .send(content);
+});
+
+const verifySession = catchAsync(async (req: Request, res: Response) => {
+  const data = await PayService.verifyCheckoutSession(String(req.body.sessionId));
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: "Payment session verified", data });
+});
+
+export const PayController = { getPayPage, getPayPdf, startCheckout, verifySession };

@@ -8,13 +8,20 @@ export interface IPublicLineItem {
 }
 
 export interface IPublicInvoice {
-  merchant: { name: string; logoUrl: string | null };
+  payToken?: string;
+  merchant: { name: string; logoUrl: string | null; email: string | null; timezone: string };
+  number: string;
   invoiceNumber: string;
   status: string;
   currency: string;
   billToName: string;
+  billToCompany: string | null;
   periodStart: Date;
   periodEnd: Date;
+  issuedAt: Date | null;
+  dueDate: Date;
+  paidAt: Date | null;
+  voidedAt: Date | null;
   lineItems: IPublicLineItem[];
   subtotal: string;
   vatRate: string;
@@ -22,8 +29,15 @@ export interface IPublicInvoice {
   total: string;
   amountPaid: string;
   amountDue: string;
-  dueDate: Date;
-  canPay: boolean; // false for PAID, VOID, DRAFT or nothing left to pay
+  canPay: boolean; // false for PAID, VOID, DRAFT, nothing left to pay, or online gateway disabled
+  onlinePaymentEnabled: boolean;
+  payment?: {
+    id: string;
+    status: string;
+    amount: string;
+    gatewayTxnId: string | null;
+    paidAt: Date | null;
+  } | null;
 }
 
 export interface ICheckoutResult {

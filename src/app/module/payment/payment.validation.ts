@@ -15,6 +15,23 @@ const idempotencyKey = z
 export const PaymentValidation = {
   payLinkParams: z.object({ id: z.string().trim().min(1).max(100) }),
   idempotencyKey,
+  recordManual: z
+    .object({
+      amount: z.union([
+        z.number().positive("Amount must be positive"),
+        z.string().trim().regex(/^\d+(\.\d{1,2})?$/, "Amount must be positive with at most 2 decimals"),
+      ]),
+      method: z.enum(["CARD", "BKASH", "NAGAD", "BANK_TRANSFER", "CASH", "CHEQUE"]),
+      reference: z.string().trim().max(255).nullish(),
+      note: z.string().trim().max(1000).nullish(),
+      paidAt: z
+        .union([
+          moneyDay,
+          z.string().datetime({ offset: true }),
+        ])
+        .optional(),
+    })
+    .strict(),
   listQuery: z.object({
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(20),

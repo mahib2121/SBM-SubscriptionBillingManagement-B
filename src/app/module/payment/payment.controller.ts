@@ -2,7 +2,7 @@ import type { Request, Response } from "express";
 import httpStatus from "http-status";
 import { catchAsync } from "../../utils/catchAsync";
 import { sendResponse } from "../../utils/sendResponse";
-import type { PaymentListQuery } from "./payment.interface";
+import type { PaymentListQuery, RecordManualPaymentInput } from "./payment.interface";
 import { PaymentService } from "./payment.service";
 import { PaymentValidation } from "./payment.validation";
 
@@ -38,7 +38,36 @@ const listPayments = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+const recordManualPayment = catchAsync(async (req: Request, res: Response) => {
+  const header = req.get("idempotency-key");
+  const idempotencyKey = header === undefined ? undefined : PaymentValidation.idempotencyKey.parse(header);
+  const body = req.body as Pick<
+    RecordManualPaymentInput,
+    "amount" | "method" | "reference" | "note" | "paidAt"
+  >;
+
+  const outcome = await PaymentService.recordManualPayment({
+    merchantId: req.tenant!.merchantId,
+    actorUserId: req.user!.userId,
+    invoiceId: String(req.params.id),
+    amount: body.amount,
+    method: body.method,
+    reference: body.reference,
+    note: body.note,
+    paidAt: body.paidAt,
+    idempotencyKey,
+  });
+
+  sendResponse(res, {
+    statusCode: outcome.replayed ? httpStatus.OK : httpStatus.CREATED,
+    success: true,
+    message: outcome.replayed ? "Payment already recorded" : "Payment recorded successfully",
+    data: outcome.result,
+  });
+});
+
 export const PaymentController = {
   createPayLink,
   listPayments,
+  recordManualPayment,
 };

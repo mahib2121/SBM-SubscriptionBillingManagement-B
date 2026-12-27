@@ -64,9 +64,36 @@ const remove = catchAsync(async (req: Request, res: Response) => {
   })
 })
 
+const getInvitation = catchAsync(async (req: Request, res: Response) => {
+  const result = await MemberService.getInvitationByToken(String(req.params.token))
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: 'Invitation retrieved successfully',
+    data: result,
+  })
+})
+
+const acceptInvitation = catchAsync(async (req: Request, res: Response) => {
+  const result = await MemberService.acceptInvitation(
+    { userId: req.user!.userId, email: req.user!.email },
+    req.body.token,
+  )
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: 'Invitation accepted successfully',
+    data: result,
+  })
+})
+
 export const MemberController = {
   list,
   invite,
   updateRole,
   remove,
+  getInvitation,
+  acceptInvitation,
 }
