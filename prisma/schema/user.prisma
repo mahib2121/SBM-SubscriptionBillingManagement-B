@@ -2,15 +2,19 @@
 // People who log in, plus their refresh tokens.
 
 model User {
-  id            String       @id @default(cuid())
-  email         String       @unique
-  passwordHash  String
-  name          String
-  phone         String?
-  platformRole  PlatformRole @default(USER)
-  emailVerified DateTime?
-  lastLoginAt   DateTime?
-  isActive      Boolean      @default(true)
+  id           String       @id @default(cuid())
+  email        String       @unique
+  passwordHash String?
+  name         String
+  phone        String?
+  platformRole PlatformRole @default(USER)
+
+  googleId           String?      @unique
+  authProvider       AuthProvider @default(CREDENTIAL)
+  emailVerified      DateTime?
+  needPasswordChange Boolean      @default(false)
+  lastLoginAt        DateTime?
+  isActive           Boolean      @default(true)
 
   memberships      Membership[]
   refreshTokens    RefreshToken[]
