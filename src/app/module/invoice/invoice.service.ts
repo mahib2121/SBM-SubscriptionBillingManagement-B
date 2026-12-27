@@ -3,13 +3,13 @@ import { AppError } from '../../errors/AppError'
 import { Prisma } from '../../../generated/prisma/client'
 import config from '../../config'
 import { prisma } from '../../lib/prisma'
-import { mailer } from '../../lib/mailer'
 import { storage } from '../../lib/storage'
 import { logActivity } from '../../utils/activityLog'
 import { getNow } from '../../utils/clock'
 import { money, TMoneyInput } from '../../utils/money'
 import { paginationHelper } from '../../utils/pagination'
 import { getZonedParts, zonedTimeToUtc } from '../../utils/timezone'
+import { NotificationService } from '../notification/notification.service'
 import {
   ICreateInvoiceInput,
   IInvoiceLineInput,
@@ -39,6 +39,33 @@ const startOfLocalDay = (day: string, timeZone: string) => {
 
 const formatLocalDate = (date: Date, timeZone: string) =>
   new Intl.DateTimeFormat('en-GB', { timeZone, day: 'numeric', month: 'short', year: 'numeric' }).format(date)
+
+export const buildSubscriptionInvoiceLines = (opts: {
+  planName: string
+  periodStart: Date
+  periodEnd: Date
+  amount: Prisma.Decimal
+  setupFee: Prisma.Decimal
+  includeSetupFee: boolean
+  timeZone: string
+}): IInvoiceLineInput[] => {
+  const range = `${formatLocalDate(opts.periodStart, opts.timeZone)} - ${formatLocalDate(opts.periodEnd, opts.timeZone)}`
+  const lines: IInvoiceLineInput[] = [
+    {
+      description: `${opts.planName} (${range})`,
+      quantity: 1,
+      unitAmount: opts.amount,
+    },
+  ]
+  if (opts.includeSetupFee && opts.setupFee.gt(0)) {
+    lines.push({
+      description: `${opts.planName} - Setup fee`,
+      quantity: 1,
+      unitAmount: opts.setupFee,
+    })
+  }
+  return lines
+}
 
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
@@ -301,7 +328,7 @@ export const InvoiceService = {
     })
   },
 
-  /** Emails the invoice to the customer. Used by POST /invoices/:id/send; the worker can call it after billing commits. */
+  /** Emails the invoice to the customer. Used by POST /invoices/:id/send; the worker can call sendBestEffort after billing commits. */
   async send(merchantId: string, id: string) {
     const invoice = await prisma.invoice.findFirst({ where: { id, merchantId }, include: withLines })
     if (!invoice) throw notFound()
@@ -324,17 +351,64 @@ export const InvoiceService = {
 
     const pdf = await buildPdf(invoice)
     try {
-      await mailer.sendMail({
-        to: invoice.billToEmail,
-        subject: `Invoice ${invoice.number} from ${merchant.name}`,
-        text: lines.join('\n\n'),
-        html: lines.map(line => `<p>${escapeHtml(line)}</p>`).join(''),
-        attachments: [{ filename: pdf.filename, content: pdf.content, contentType: 'application/pdf' }],
+      await NotificationService.sendEmail({
+        merchantId,
+        type: 'INVOICE_ISSUED',
+        recipient: invoice.billToEmail,
+        relatedEntityType: 'Invoice',
+        relatedEntityId: invoice.id,
+        rethrowOnError: true,
+        mail: {
+          subject: `Invoice ${invoice.number} from ${merchant.name}`,
+          text: lines.join('\n\n'),
+          html: lines.map(line => `<p>${escapeHtml(line)}</p>`).join(''),
+          attachments: [{ filename: pdf.filename, content: pdf.content, contentType: 'application/pdf' }],
+        },
       })
     } catch (error) {
       console.error('Invoice email failed', error)
       throw new AppError(httpStatus.BAD_GATEWAY, 'Could not send the email, try again', 'EMAIL_FAILED')
     }
     return { sentTo: invoice.billToEmail }
+  },
+
+  /** Best-effort delivery after invoice creation or billing job commit. Never throws. */
+  async sendBestEffort(merchantId: string, id: string) {
+    try {
+      const invoice = await prisma.invoice.findFirst({ where: { id, merchantId }, include: withLines })
+      if (!invoice || invoice.status === 'DRAFT' || invoice.status === 'VOID') return
+      const merchant = await prisma.merchant.findUnique({ where: { id: merchantId }, select: { name: true, timezone: true } })
+      if (!merchant) return
+
+      const due = amountDue(invoice)
+      const payUrl = due.gt(0) && config.pay_page_url ? `${config.pay_page_url}/${invoice.payToken}` : null
+      const lines = [
+        `Hello ${invoice.billToName},`,
+        `Here is invoice ${invoice.number} from ${merchant.name}.`,
+        `Total: ${invoice.currency} ${money.format(invoice.total)}`,
+        `Amount due: ${invoice.currency} ${money.format(due)}`,
+        `Due date: ${formatLocalDate(invoice.dueDate, merchant.timezone)}`,
+        ...(payUrl ? [`Pay online: ${payUrl}`] : []),
+        merchant.name,
+      ]
+
+      const pdf = await buildPdf(invoice)
+      await NotificationService.sendEmail({
+        merchantId,
+        type: 'INVOICE_ISSUED',
+        recipient: invoice.billToEmail,
+        relatedEntityType: 'Invoice',
+        relatedEntityId: invoice.id,
+        rethrowOnError: false,
+        mail: {
+          subject: `Invoice ${invoice.number} from ${merchant.name}`,
+          text: lines.join('\n\n'),
+          html: lines.map(line => `<p>${escapeHtml(line)}</p>`).join(''),
+          attachments: [{ filename: pdf.filename, content: pdf.content, contentType: 'application/pdf' }],
+        },
+      })
+    } catch (error) {
+      console.error('[invoice.sendBestEffort] Failed to deliver invoice email', error)
+    }
   },
 }

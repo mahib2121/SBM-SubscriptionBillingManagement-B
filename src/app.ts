@@ -8,18 +8,22 @@ import config from "./app/config";
 import { openApiSpec } from "./app/docs/openapi";
 import { globalErrorHandler } from "./app/middleware/globalErrorHandler";
 import { notFound } from "./app/middleware/notFound";
+import { ActivityRoutes } from "./app/module/activity/activity.route";
 import { AnalyticsRoutes } from "./app/module/analytics/analytics.route";
 import { AuthRoutes } from "./app/module/auth/auth.route";
+import { SimulationRoutes } from "./app/module/billing/billing.route";
 import { CustomerRoutes } from "./app/module/customer/customer.route";
 import { InvoiceRoutes } from "./app/module/invoice/invoice.route";
-import { MemberRoutes } from "./app/module/member/member.route";
-import { MerchantRoutes } from "./app/module/merchant/merchant.route";
+import { InvitationRoutes, MemberRoutes } from "./app/module/member/member.route";
+import { MerchantRoutes, MerchantsRoutes } from "./app/module/merchant/merchant.route";
 import { PlanRoutes } from "./app/module/plan/plan.route";
 import { PaymentRoutes } from "./app/module/payment/payment.route";
 import { ProductRoutes } from "./app/module/product/product.route";
 import { SubscriptionRoutes } from "./app/module/subscription/subscription.route";
 import { WebhookRoutes } from "./app/module/webhook/webhook.route";
 import { PayRoutes } from "./app/module/pay/pay.route";
+import { NotificationRoutes } from "./app/module/notification/notification.route";
+import { LedgerlyAiRoutes } from "./LedgerlyAI/ai.route";
 
 const app: Application = express();
 
@@ -46,6 +50,9 @@ app.use(
   WebhookRoutes,
 );
 
+// Mount AI routes before default json parser so voice transcription gets its 6mb limit.
+app.use("/api/v1/ai", LedgerlyAiRoutes);
+
 // Enable URL-encoded form data parsing
 app.use(express.urlencoded({ extended: true }));
 
@@ -54,14 +61,19 @@ app.use(express.json());
 app.use(cookieParser());
 
 app.use("/api/v1/auth", AuthRoutes);
+app.use("/api/v1/merchants", MerchantsRoutes);
 app.use("/api/v1/merchant", MerchantRoutes);
 app.use("/api/v1/members", MemberRoutes);
+app.use("/api/v1/invitations", InvitationRoutes);
 app.use("/api/v1/products", ProductRoutes);
 app.use("/api/v1/plans", PlanRoutes);
 app.use("/api/v1/customers", CustomerRoutes);
 app.use("/api/v1/subscriptions", SubscriptionRoutes);
 app.use("/api/v1/invoices", InvoiceRoutes);
 app.use("/api/v1/analytics", AnalyticsRoutes);
+app.use("/api/v1/activity", ActivityRoutes);
+app.use("/api/v1/notifications", NotificationRoutes);
+app.use("/api/v1/simulation", SimulationRoutes);
 app.use("/api/v1", PaymentRoutes);
 app.use("/api/v1/pay", PayRoutes);
 

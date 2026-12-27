@@ -1,5 +1,7 @@
 import { AppError } from "../../errors/AppError";
 import { prisma } from "../../lib/prisma";
+import { isOnlineGatewayConfigured } from "../gateway/gateway.service";
+import { InvoiceService } from "../invoice/invoice.service";
 import { PaymentService } from "../payment/payment.service";
 import type { ICheckoutResult, IPublicInvoice } from "./pay.interface";
 
@@ -12,7 +14,7 @@ async function findByToken(payToken: string) {
   const invoice = await prisma.invoice.findUnique({
     where: { payToken },
     include: {
-      merchant: { select: { name: true, logoUrl: true } },
+      merchant: { select: { name: true, logoUrl: true, email: true, timezone: true } },
       lineItems: { orderBy: { sortOrder: "asc" } },
     },
   });
@@ -25,16 +27,29 @@ async function findByToken(payToken: string) {
 async function getPayPage(payToken: string): Promise<IPublicInvoice> {
   const inv = await findByToken(payToken);
   const amountDue = inv.total.minus(inv.amountPaid);
-  const canPay = (PAYABLE as readonly string[]).includes(inv.status) && amountDue.gt(0);
+  const onlinePaymentEnabled = isOnlineGatewayConfigured();
+  const payable = (PAYABLE as readonly string[]).includes(inv.status) && amountDue.gt(0);
+  const canPay = payable && onlinePaymentEnabled;
 
   return {
-    merchant: { name: inv.merchant.name, logoUrl: inv.merchant.logoUrl },
+    merchant: {
+      name: inv.merchant.name,
+      logoUrl: inv.merchant.logoUrl,
+      email: inv.merchant.email,
+      timezone: inv.merchant.timezone,
+    },
+    number: inv.number,
     invoiceNumber: inv.number,
     status: inv.status,
     currency: inv.currency,
     billToName: inv.billToName,
+    billToCompany: inv.billToCompany,
     periodStart: inv.periodStart,
     periodEnd: inv.periodEnd,
+    issuedAt: inv.issuedAt,
+    dueDate: inv.dueDate,
+    paidAt: inv.paidAt,
+    voidedAt: inv.voidedAt,
     lineItems: inv.lineItems.map((l) => ({
       description: l.description,
       quantity: l.quantity,
@@ -46,10 +61,16 @@ async function getPayPage(payToken: string): Promise<IPublicInvoice> {
     vatAmount: inv.vatAmount.toFixed(2),
     total: inv.total.toFixed(2),
     amountPaid: inv.amountPaid.toFixed(2),
-    amountDue: amountDue.toFixed(2),
-    dueDate: inv.dueDate,
+    amountDue: inv.status === "VOID" ? "0.00" : amountDue.toFixed(2),
     canPay,
+    onlinePaymentEnabled,
   };
+}
+
+/** GET /pay/:payToken/pdf — public A4 PDF download using the unguessable payToken. */
+async function getPayPdf(payToken: string) {
+  const inv = await findByToken(payToken);
+  return InvoiceService.getPdf(inv.merchantId, inv.id);
 }
 
 /** POST /pay/:payToken/checkout — starts gateway checkout. Takes NO amount from the browser. */
@@ -70,4 +91,4 @@ async function startCheckout(payToken: string): Promise<ICheckoutResult> {
   return { redirectUrl: result.checkout.redirectUrl };
 }
 
-export const PayService = { getPayPage, startCheckout };
+export const PayService = { getPayPage, getPayPdf, startCheckout };

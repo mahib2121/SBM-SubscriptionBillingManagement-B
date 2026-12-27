@@ -24,6 +24,7 @@ const checkoutLimiter = rateLimit({
 const router = Router();
 
 router.get("/:payToken", viewLimiter, validateRequest({ params: PayValidation.params }), PayController.getPayPage);
+router.get("/:payToken/pdf", viewLimiter, validateRequest({ params: PayValidation.params }), PayController.getPayPdf);
 router.post(
   "/:payToken/checkout",
   checkoutLimiter,

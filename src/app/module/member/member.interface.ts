@@ -17,3 +17,7 @@ export type TMemberInviteInput = {
 export type TMemberUpdateRoleInput = {
   role: MerchantRole
 }
+
+export type TAcceptInvitationInput = {
+  token: string
+}

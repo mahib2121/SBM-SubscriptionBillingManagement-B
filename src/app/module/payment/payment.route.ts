@@ -26,4 +26,13 @@ router.post(
   PaymentController.createPayLink,
 );
 
+router.post(
+  "/invoices/:id/payments",
+  auth(),
+  checkTenant,
+  checkRole("OWNER", "ADMIN"),
+  validateRequest({ params: PaymentValidation.payLinkParams, body: PaymentValidation.recordManual }),
+  PaymentController.recordManualPayment,
+);
+
 export const PaymentRoutes = router;
