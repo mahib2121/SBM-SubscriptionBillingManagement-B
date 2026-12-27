@@ -113,4 +113,5 @@ export default {
             "gemini-flash-latest",
         ] as const,
     },
+    google_client_id: process.env.GOOGLE_CLIENT_ID,
 };
