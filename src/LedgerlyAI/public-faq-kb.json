@@ -1,0 +1,429 @@
+{
+  "version": "1.0",
+  "coreFacts": "Ledgerly: subscription billing platform for small businesses.\nPlans (every plan includes the full product; only billing frequency differs):\n- Monthly: BDT 500.00 / month (cancel any time)\n- 6 months (Best value): BDT 2,500.00 / 6 months (~BDT 417/month, saves BDT 500 vs monthly)\n- Yearly: BDT 5,500.00 / year (~BDT 458/month, saves BDT 500 vs monthly)\nIncluded: products & plans (custom currency, DAY/WEEK/MONTH/YEAR intervals, trial days, setup fee), subscriptions (trial, pause, resume, cancel, plan switch, event history), numbered VAT invoices (PDF + hosted pay link + manual offline payments), Stripe card checkout (customers need no account), revenue analytics (MRR, ARR, churn, renewals), teams (OWNER & ADMIN), multiple businesses under one login, sandbox simulation clock.",
+  "quickPrompts": [
+    {
+      "faqId": "pricing_plans",
+      "label": "What are Ledgerly's pricing plans?",
+      "lang": "en"
+    },
+    {
+      "faqId": "customer_payment",
+      "label": "How does billing and Stripe payment work?",
+      "lang": "en"
+    },
+    {
+      "faqId": "what_is_ledgerly",
+      "label": "Ledgerly te ki ki feature ache?",
+      "lang": "banglish"
+    },
+    {
+      "faqId": "customer_payment",
+      "label": "কাস্টমাররা কীভাবে ইনভয়েস পেমেন্ট করবে?",
+      "lang": "bn"
+    }
+  ],
+  "faqs": [
+    {
+      "id": "what_is_ledgerly",
+      "category": "overview",
+      "tags": [
+        "what is ledgerly",
+        "about ledgerly",
+        "features",
+        "feature",
+        "what can it do",
+        "overview",
+        "capabilities",
+        "ledgerly ki",
+        "ki ki feature",
+        "ki kore",
+        "লেজারলি",
+        "ফিচার",
+        "কী করে"
+      ],
+      "q": "What is Ledgerly and what features are included?",
+      "a": "Ledgerly is a subscription billing platform for small businesses. Every plan includes products and plans, subscriptions (trials, pauses, resumes, cancellations), numbered VAT invoices (PDF and pay link), Stripe card payments, MRR/churn/renewal analytics, team roles (OWNER and ADMIN), multiple businesses under one login, and a sandbox simulation clock.",
+      "direct": {
+        "en": "Ledgerly runs your subscription billing in one place. Every plan includes the full product:\n- **Products & plans:** custom currency, billing intervals, free trials, and setup fees\n- **Subscriptions:** start trials, pause, resume, switch plans, or cancel any time\n- **VAT invoices:** auto-numbered PDFs and shareable payment links\n- **Card payments:** secure Stripe Checkout (customers need no account)\n- **Revenue reports:** MRR, churn rate, overdue totals, and upcoming renewals\n- **Teams & multi-business:** OWNER and ADMIN roles, multiple businesses under one login\n\nReady to try it? [Create account](/register)",
+        "banglish": "Ledgerly holo chhoto business-er jonno ekta complete subscription billing platform. Protita plan-e shob feature thake:\n- **Products & plans:** nijer currency, billing interval, free trial, ar setup fee\n- **Subscriptions:** trial, pause, resume, plan change, ba cancel kora jay\n- **VAT invoices:** auto-numbered PDF ar shareable pay link\n- **Card payment:** secure Stripe Checkout (customer-er account lagbe na)\n- **Revenue report:** MRR, churn rate, overdue, ar upcoming renewals\n- **Team & multi-business:** OWNER ar ADMIN role, ek login-e onek business\n\nShuru korte chaile [Create account](/register) e click korun.",
+        "bn": "Ledgerly হলো ছোট ব্যবসার জন্য একটি সম্পূর্ণ সাবস্ক্রিপশন বিলিং প্ল্যাটফর্ম। প্রতিটি প্ল্যানেই সব ফিচার থাকে:\n- **প্রোডাক্ট ও প্ল্যান:** নিজস্ব কারেন্সি, বিলিং ইন্টারভাল, ফ্রি ট্রায়াল এবং সেটআপ ফি\n- **সাবস্ক্রিপশন:** ট্রায়াল, পজ, রিজিউম, প্ল্যান পরিবর্তন বা বাতিল করা যায়\n- **ভ্যাট ইনভয়েস:** স্বয়ংক্রিয় নম্বরযুক্ত PDF এবং পেমেন্ট লিংক\n- **কার্ড পেমেন্ট:** নিরাপদ Stripe Checkout (কাস্টমারের অ্যাকাউন্ট লাগে না)\n- **আয়ের রিপোর্ট:** MRR, চার্ণ রেট, ওভারডিউ এবং আসন্ন রিনিউয়াল\n- **টিম ও মাল্টি-বিজনেস:** OWNER ও ADMIN রোল এবং এক লগইনে একাধিক ব্যবসা\n\nশুরু করতে চাইলে [Create account](/register) পেজে যান।"
+      }
+    },
+    {
+      "id": "pricing_plans",
+      "category": "pricing",
+      "tags": [
+        "price",
+        "pricing",
+        "cost",
+        "plan",
+        "plans",
+        "how much",
+        "monthly",
+        "6 months",
+        "six month",
+        "yearly",
+        "annual",
+        "discount",
+        "save",
+        "best value",
+        "subscription fee",
+        "dam koto",
+        "price koto",
+        "taka",
+        "bdt",
+        "দাম",
+        "খরচ",
+        "প্ল্যান",
+        "প্রাইসিং",
+        "মাসিক",
+        "বার্ষিক"
+      ],
+      "q": "What are Ledgerly's pricing plans?",
+      "a": "Every plan includes the full product; you only choose how often you pay: Monthly is BDT 500.00/month (cancel any time). 6 months (Best value) is BDT 2,500.00 every 6 months (~BDT 417/month, saves BDT 500 vs monthly). Yearly is BDT 5,500.00/year (~BDT 458/month, saves BDT 500 vs monthly).",
+      "direct": {
+        "en": "Every Ledgerly plan includes the full product — you only choose how often you pay:\n- **Monthly:** BDT 500.00 a month (cancel any time)\n- **6 months (Best value):** BDT 2,500.00 every 6 months (~BDT 417/month, saves BDT 500)\n- **Yearly:** BDT 5,500.00 a year (~BDT 458/month, saves BDT 500)\n\nYou can get started on the [Create account](/register) page.",
+        "banglish": "Ledgerly-r protita plan-ei shob feature included — shudhu koto din por por payment korben seta select korun:\n- **Monthly:** BDT 500.00 proti mash (jekono somoy cancel korte parben)\n- **6 months (Best value):** BDT 2,500.00 proti 6 mash (mashe ~BDT 417, BDT 500 save hoy)\n- **Yearly:** BDT 5,500.00 proti bochor (mashe ~BDT 458, BDT 500 save hoy)\n\nShuru korte [Create account](/register) e jan.",
+        "bn": "Ledgerly-এর প্রতিটি প্ল্যানেই সব ফিচার অন্তর্ভুক্ত — আপনি শুধু কত দিন পর পর পেমেন্ট করবেন তা বেছে নিন:\n- **মাসিক:** প্রতি মাসে BDT 500.00 (যেকোনো সময় বাতিল করা যায়)\n- **৬ মাস (সেরা ভ্যালু):** প্রতি ৬ মাসে BDT 2,500.00 (মাসে প্রায় BDT 417, BDT 500 সাশ্রয়)\n- **বার্ষিক:** প্রতি বছরে BDT 5,500.00 (মাসে প্রায় BDT 458, BDT 500 সাশ্রয়)\n\nশুরু করতে [Create account](/register) পেজে যান।"
+      }
+    },
+    {
+      "id": "plan_differences",
+      "category": "pricing",
+      "tags": [
+        "difference",
+        "compare",
+        "which plan",
+        "everything included",
+        "hidden fee",
+        "extra charge",
+        "parthokko",
+        "পার্থক্য"
+      ],
+      "q": "Is there any feature difference between Monthly, 6 months, and Yearly plans?",
+      "a": "No. Every plan includes the exact same full product with all features. You only choose how often you pay: monthly, every 6 months (saves BDT 500), or yearly (saves BDT 500)."
+    },
+    {
+      "id": "customer_payment",
+      "category": "payments",
+      "tags": [
+        "how do customers pay",
+        "customer payment",
+        "stripe",
+        "card",
+        "pay link",
+        "payment link",
+        "checkout",
+        "online payment",
+        "gateway",
+        "kivabe payment",
+        "payment korbe",
+        "peement",
+        "পেমেন্ট",
+        "কার্ড",
+        "ইনভয়েস পেমেন্ট",
+        "কীভাবে"
+      ],
+      "q": "How do customers pay their invoices?",
+      "a": "Customers pay by card on a secure Stripe Checkout page opened directly from the invoice payment link. They do not need a Ledgerly account. Stripe is the only online gateway; you can also record manual offline payments (like bank transfer, cash, or cheque) against an invoice.",
+      "direct": {
+        "en": "Customers pay by card on a secure **Stripe** checkout page directly from their invoice link:\n- Send or copy the invoice payment link from Ledgerly.\n- Your customer opens it and pays by card — **no Ledgerly account needed**.\n- Once paid, the invoice is automatically marked **PAID**.\n- For offline payments (bank transfer, cash, or cheque), you can record them manually inside the dashboard.",
+        "banglish": "Customer-ra invoice link open kore secure **Stripe** page-e card diye payment korte pare:\n- Ledgerly theke invoice-er payment link copy ba email kore pathan.\n- Customer link open kore direct card diye pay korbe — **konо Ledgerly account lagbe na**.\n- Payment complete hole invoice automatic **PAID** hoye jay.\n- Offline payment (bank transfer, cash, ba cheque) dashboard-e manually record kora jay.",
+        "bn": "কাস্টমাররা ইনভয়েস লিংক খুলে নিরাপদ **Stripe** পেজে কার্ড দিয়ে পেমেন্ট করতে পারবেন:\n- Ledgerly থেকে ইনভয়েসের পেমেন্ট লিংক কপি বা ইমেইল করুন।\n- কাস্টমার লিংকটি খুলে সরাসরি কার্ডে পেমেন্ট করবেন — **কোনো Ledgerly অ্যাকাউন্ট লাগবে না**।\n- পেমেন্ট হলে ইনভয়েসটি স্বয়ংক্রিয়ভাবে **PAID** হয়ে যাবে।\n- অফলাইন পেমেন্ট (ব্যাংক ট্রান্সফার, ক্যাশ বা চেক) ড্যাশবোর্ডে ম্যানুয়ালি রেকর্ড করা যায়।"
+      }
+    },
+    {
+      "id": "customer_account_needed",
+      "category": "payments",
+      "tags": [
+        "customer account",
+        "need an account",
+        "login to pay",
+        "sign up to pay",
+        "guest pay",
+        "customer login",
+        "অ্যাকাউন্ট লাগবে"
+      ],
+      "q": "Do my customers need a Ledgerly account to pay?",
+      "a": "No. The unique payment link opens their invoice directly so they can view the breakdown and pay by card on Stripe without logging in."
+    },
+    {
+      "id": "manual_payments",
+      "category": "payments",
+      "tags": [
+        "manual payment",
+        "offline payment",
+        "bank transfer",
+        "cash",
+        "cheque",
+        "partial payment",
+        "record payment",
+        "cash payment"
+      ],
+      "q": "Can I record offline or partial payments?",
+      "a": "Yes. In addition to Stripe card payments, you can manually record offline payments (such as bank transfer, cash, or cheque) against an invoice. Partial payments are supported and update the remaining amount due."
+    },
+    {
+      "id": "other_gateways",
+      "category": "payments",
+      "tags": [
+        "bkash",
+        "nagad",
+        "sslcommerz",
+        "paypal",
+        "rocket",
+        "mobile banking",
+        "বিকাশ",
+        "নগদ"
+      ],
+      "q": "Which online payment gateways are supported?",
+      "a": "Stripe Checkout (card payments) is currently the only online payment gateway supported in Ledgerly. For payments received outside Stripe (such as bank transfer, cash, or cheque), you can record them as manual payments on the invoice."
+    },
+    {
+      "id": "currencies",
+      "category": "invoices",
+      "tags": [
+        "currency",
+        "currencies",
+        "bdt",
+        "usd",
+        "dollar",
+        "taka",
+        "multi currency",
+        "কারেন্সি",
+        "টাকা",
+        "ডলার"
+      ],
+      "q": "Which currencies does Ledgerly support?",
+      "a": "Each business sets its own default 3-letter currency code (such as BDT or USD). Individual plans can also specify their currency, and revenue analytics group amounts cleanly by currency."
+    },
+    {
+      "id": "vat_tax",
+      "category": "invoices",
+      "tags": [
+        "vat",
+        "tax",
+        "included",
+        "vat rate",
+        "percentage",
+        "vat invoice",
+        "ভ্যাট",
+        "ট্যাক্স"
+      ],
+      "q": "Is VAT supported on invoices?",
+      "a": "Yes. You set your VAT rate once in your business settings (0% to 100%, up to 2 decimals) and Ledgerly automatically calculates and adds VAT as a line item on every invoice."
+    },
+    {
+      "id": "invoice_features",
+      "category": "invoices",
+      "tags": [
+        "invoice",
+        "invoices",
+        "pdf",
+        "number",
+        "numbering",
+        "prefix",
+        "due date",
+        "void",
+        "email invoice",
+        "overdue",
+        "ইনভয়েস",
+        "পিডিএফ"
+      ],
+      "q": "How do invoices work in Ledgerly?",
+      "a": "Invoices are auto-numbered sequentially with your custom prefix (for example, LDG-2026-0042), include line items and VAT, can be downloaded as a PDF, emailed to customers with a direct pay link, tracked with statuses (DRAFT, OPEN, PARTIALLY_PAID, PAID, OVERDUE, VOID), and voided if needed. Default due days are configurable in Settings."
+    },
+    {
+      "id": "billing_cycle",
+      "category": "billing",
+      "tags": [
+        "how it works",
+        "billing cycle",
+        "renewal",
+        "renew",
+        "auto bill",
+        "schedule",
+        "workflow",
+        "steps",
+        "kivabe kaj kore",
+        "কীভাবে কাজ করে"
+      ],
+      "q": "How does one billing cycle work from start to paid?",
+      "a": "1. Plan chosen: customer starts on a plan (with optional free trial days and setup fee). 2. Trial ends: subscription automatically switches from TRIALING to ACTIVE. 3. Invoice sent: a numbered VAT invoice is created with a due date and payment link. 4. Paid: customer pays by card via Stripe, the invoice is marked PAID, and the next billing cycle is scheduled."
+    },
+    {
+      "id": "trials_setup_intervals",
+      "category": "billing",
+      "tags": [
+        "trial",
+        "free trial",
+        "trial days",
+        "setup fee",
+        "interval",
+        "billing interval",
+        "day",
+        "week",
+        "month",
+        "year",
+        "quarterly",
+        "custom plan",
+        "archive plan",
+        "ট্রায়াল"
+      ],
+      "q": "Can I configure free trials, setup fees, and custom billing intervals?",
+      "a": "Yes. Plans support billing intervals of DAY, WEEK, MONTH, or YEAR (with an interval count from 1 to 12, e.g., 3 months for quarterly), 0 to 365 free trial days, and optional one-time setup fees. Archiving a plan stops new signups without interrupting existing subscribers."
+    },
+    {
+      "id": "subscription_lifecycle",
+      "category": "billing",
+      "tags": [
+        "pause",
+        "resume",
+        "cancel",
+        "cancellation",
+        "switch plan",
+        "change plan",
+        "period end",
+        "history",
+        "audit",
+        "status",
+        "past due",
+        "বাতিল",
+        "পজ"
+      ],
+      "q": "Can I pause, resume, change, or cancel customer subscriptions?",
+      "a": "Yes. You can pause billing, resume a paused subscription, switch plans, or cancel either immediately or at the end of the current period. Every status change is recorded in the subscription's event history."
+    },
+    {
+      "id": "cancel_anytime",
+      "category": "pricing",
+      "tags": [
+        "cancel ledgerly",
+        "cancel anytime",
+        "lock in",
+        "contract",
+        "commitment"
+      ],
+      "q": "Can I cancel Ledgerly at any time?",
+      "a": "Yes. Monthly billing has no lock-in contract and can be canceled at any time."
+    },
+    {
+      "id": "revenue_analytics",
+      "category": "analytics",
+      "tags": [
+        "analytics",
+        "report",
+        "reports",
+        "mrr",
+        "arr",
+        "churn",
+        "upcoming renewals",
+        "dashboard",
+        "metrics",
+        "revenue",
+        "আয়",
+        "রিপোর্ট"
+      ],
+      "q": "What revenue metrics and analytics does Ledgerly show?",
+      "a": "The dashboard tracks MRR (monthly recurring revenue), ARR (annual recurring revenue), monthly MRR trend charts, churn rate and churned MRR, active/trialing/past-due/paused subscription counts, new and canceled subscriptions this month, overdue totals, and upcoming renewals."
+    },
+    {
+      "id": "teams_roles",
+      "category": "teams",
+      "tags": [
+        "team",
+        "member",
+        "invite",
+        "role",
+        "roles",
+        "owner",
+        "admin",
+        "permission",
+        "access",
+        "staff",
+        "টিম",
+        "রোল"
+      ],
+      "q": "Can I invite team members and control permissions?",
+      "a": "Yes. Ledgerly supports two roles: OWNER (full access including merchant settings, team invitations, and billing) and ADMIN (day-to-day management of products, plans, customers, subscriptions, invoices, payments, and analytics)."
+    },
+    {
+      "id": "multiple_businesses",
+      "category": "teams",
+      "tags": [
+        "multiple business",
+        "multi business",
+        "multi tenant",
+        "switch business",
+        "one login",
+        "separate company",
+        "agency",
+        "এক লগইন",
+        "একাধিক ব্যবসা"
+      ],
+      "q": "Can I manage multiple businesses under one login?",
+      "a": "Yes. One account can belong to multiple businesses (merchants), and you can switch between them anytime from the top-bar business switcher. Each business keeps its own currency, timezone, VAT rate, customers, and invoices completely isolated."
+    },
+    {
+      "id": "simulation_clock",
+      "category": "features",
+      "tags": [
+        "simulation",
+        "sandbox",
+        "clock",
+        "test",
+        "demo",
+        "advance days",
+        "time travel",
+        "সিমুলেশন"
+      ],
+      "q": "Is there a way to test renewals and overdue invoices before going live?",
+      "a": "Yes. Sandbox merchants include a simulation clock in Settings that lets you advance the date by days to test renewals, invoice generation, and overdue transitions right away."
+    },
+    {
+      "id": "get_started",
+      "category": "onboarding",
+      "tags": [
+        "start",
+        "get started",
+        "sign up",
+        "signup",
+        "register",
+        "create account",
+        "onboarding",
+        "setup",
+        "timezone",
+        "login",
+        "শুরু",
+        "অ্যাকাউন্ট",
+        "রেজিস্টার"
+      ],
+      "q": "How do I get started with Ledgerly?",
+      "a": "Click Create account (/register), finish quick business onboarding (business name, default currency, timezone, and VAT rate), add a product and plan, and you are ready to create customers, start subscriptions, and send invoices."
+    },
+    {
+      "id": "account_data_and_ai",
+      "category": "assistant",
+      "tags": [
+        "my invoice",
+        "my customer",
+        "my subscription",
+        "my revenue",
+        "my mrr",
+        "overdue invoice",
+        "check my",
+        "show my",
+        "how many customers",
+        "dashboard ai",
+        "ledgerly ai",
+        "amar invoice",
+        "amader",
+        "আমার",
+        "আমাদের"
+      ],
+      "q": "Can this public chat check my account data or make changes?",
+      "a": "No. On the public landing page, Ledgerly AI only answers general questions about Ledgerly's features, pricing, and billing workflow. To ask about your live invoices, customers, subscriptions, or revenue, log in (/login) and use Ask Ledgerly AI inside the dashboard."
+    }
+  ]
+}
