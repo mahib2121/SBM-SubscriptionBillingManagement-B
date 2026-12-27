@@ -1,3 +1,4 @@
+import config from '../app/config'
 import type { IAiSource, IReadOnlyToolSpec } from './ai.interface'
 
 const SAFE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,100}$/
@@ -428,7 +429,10 @@ export const executeReadOnlyGetTool = async (
   response: Record<string, unknown>
 }> => {
   const { spec, pathWithQuery, href } = resolveToolRequest(toolName, args)
-  const baseUrl = `https://ledgerly-express-backend.vercel.app/api/v1`
+  const baseOrigin = process.env.VERCEL
+    ? 'https://ledgerly-express-backend.vercel.app'
+    : `http://127.0.0.1:${config.port}`
+  const baseUrl = `${baseOrigin}/api/v1`
 
   const headers: Record<string, string> = {
     Accept: 'application/json',

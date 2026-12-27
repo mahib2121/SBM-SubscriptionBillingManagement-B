@@ -1375,6 +1375,25 @@ export const openApiSpec = {
         },
       },
     },
+    '/pay/verify-session': {
+      post: {
+        tags: ['Public Pay'],
+        summary: 'Verify and settle a completed Stripe Checkout session and return invoice receipt',
+        requestBody: {
+          required: true,
+          content: jsonContent({
+            type: 'object',
+            required: ['sessionId'],
+            additionalProperties: false,
+            properties: { sessionId: { type: 'string', example: 'cs_test_a1b2c3' } },
+          }),
+        },
+        responses: {
+          '200': okResponse('Payment session verified', { type: 'object' }),
+          '404': errorRef('SESSION_NOT_FOUND or PAY_LINK_NOT_FOUND'),
+        },
+      },
+    },
     '/pay/{payToken}': {
       get: {
         tags: ['Public Pay'],

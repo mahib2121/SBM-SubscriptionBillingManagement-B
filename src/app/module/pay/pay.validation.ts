@@ -5,4 +5,14 @@ export const PayValidation = {
   params: z.object({
     payToken: z.string().trim().uuid("Invalid payment link"),
   }),
+  verifySession: z
+    .object({
+      sessionId: z
+        .string()
+        .trim()
+        .min(8, "Invalid Stripe session ID")
+        .max(255, "Invalid Stripe session ID")
+        .regex(/^cs_[A-Za-z0-9_]+$/, "Invalid Stripe Checkout session ID"),
+    })
+    .strict(),
 };

@@ -26,4 +26,9 @@ const getPayPdf = catchAsync(async (req: Request, res: Response) => {
     .send(content);
 });
 
-export const PayController = { getPayPage, getPayPdf, startCheckout };
+const verifySession = catchAsync(async (req: Request, res: Response) => {
+  const data = await PayService.verifyCheckoutSession(String(req.body.sessionId));
+  sendResponse(res, { statusCode: httpStatus.OK, success: true, message: "Payment session verified", data });
+});
+
+export const PayController = { getPayPage, getPayPdf, startCheckout, verifySession };

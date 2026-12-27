@@ -14,12 +14,12 @@ const collectRefs = (node: unknown, out: string[] = []): string[] => {
 }
 
 describe('openApiSpec', () => {
-  it('documents all 60 mounted API operations', () => {
+  it('documents all 61 mounted API operations', () => {
     const operations = Object.entries(openApiSpec.paths).flatMap(([path, methods]) =>
       Object.keys(methods).map(m => `${m.toUpperCase()} ${path}`),
     )
     expect(openApiSpec.openapi).toBe('3.1.0')
-    expect(operations).toHaveLength(60)
+    expect(operations).toHaveLength(61)
   })
 
   it('has valid internal $ref pointers', () => {

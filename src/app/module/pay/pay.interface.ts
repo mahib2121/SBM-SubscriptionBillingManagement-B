@@ -8,6 +8,7 @@ export interface IPublicLineItem {
 }
 
 export interface IPublicInvoice {
+  payToken?: string;
   merchant: { name: string; logoUrl: string | null; email: string | null; timezone: string };
   number: string;
   invoiceNumber: string;
@@ -30,6 +31,13 @@ export interface IPublicInvoice {
   amountDue: string;
   canPay: boolean; // false for PAID, VOID, DRAFT, nothing left to pay, or online gateway disabled
   onlinePaymentEnabled: boolean;
+  payment?: {
+    id: string;
+    status: string;
+    amount: string;
+    gatewayTxnId: string | null;
+    paidAt: Date | null;
+  } | null;
 }
 
 export interface ICheckoutResult {

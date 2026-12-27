@@ -64,8 +64,9 @@ async function handleStripeWebhook(rawBody: Buffer, signature: string | undefine
   }
 
   if (outcome.receipt) {
-    // Delivery happens strictly after commit and catches its own failures.
-    void deliverPaymentReceipt(outcome.receipt);
+    // Await post-commit delivery so serverless functions (Vercel) do not freeze before SMTP completes.
+    // deliverPaymentReceipt catches all its own errors and never throws.
+    await deliverPaymentReceipt(outcome.receipt);
   }
   return { received: true };
 }

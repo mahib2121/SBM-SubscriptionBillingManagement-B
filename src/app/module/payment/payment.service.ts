@@ -5,10 +5,16 @@ import { logActivity } from "../../utils/activityLog";
 import { getNow } from "../../utils/clock";
 import { paginationHelper } from "../../utils/pagination";
 import { zonedTimeToUtc } from "../../utils/timezone";
-import type { PaymentGatewayAdapter, VerifiedCheckoutSession } from "../gateway/gateway.interface";
+import type {
+  PaymentGatewayAdapter,
+  VerifiedCheckoutSession,
+  VerifiedWebhookEvent,
+} from "../gateway/gateway.interface";
 import { getStripeGateway } from "../gateway/gateway.service";
 import { toStripeMinorUnits } from "../gateway/stripe-currency";
 import { NotificationService } from "../notification/notification.service";
+import { settleVerifiedStripeEvent } from "./payment.event";
+import { deliverPaymentReceipt } from "./payment.receipt";
 import type {
   CreatePayLinkInput,
   PaymentListQuery,
@@ -589,10 +595,124 @@ async function recordManualPayment(
   }
 }
 
+/**
+ * Server-verified Stripe Checkout Session reconciliation.
+ * Retrieves the session directly from Stripe using the server's secret key (never trusting
+ * client parameters) and runs the idempotent settlement transaction when paid.
+ */
+async function reconcileStripeSession(sessionId: string): Promise<{
+  settled: boolean;
+  sessionStatus: string | null;
+  paymentStatus: string;
+  payment: Payment | null;
+  invoiceId: string | null;
+  merchantId: string | null;
+}> {
+  const gateway = getStripeGateway();
+  let session;
+  try {
+    session = await gateway.retrievePaymentSession(sessionId);
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError(404, "Checkout session not found", "SESSION_NOT_FOUND");
+  }
+
+  let existing = await prisma.payment.findFirst({
+    where: { gateway: "STRIPE", gatewaySessionId: session.id },
+    include: paymentTx,
+  });
+  if (!existing && session.metadata.paymentId) {
+    existing = await prisma.payment.findFirst({
+      where: { id: session.metadata.paymentId, gateway: "STRIPE" },
+      include: paymentTx,
+    });
+  }
+
+  if (!existing) {
+    return {
+      settled: false,
+      sessionStatus: session.status,
+      paymentStatus: session.paymentStatus,
+      payment: null,
+      invoiceId: null,
+      merchantId: null,
+    };
+  }
+
+  if (existing.status === "SUCCEEDED") {
+    return {
+      settled: true,
+      sessionStatus: session.status,
+      paymentStatus: session.paymentStatus,
+      payment: existing,
+      invoiceId: existing.invoiceId,
+      merchantId: existing.merchantId,
+    };
+  }
+
+  if (session.paymentStatus === "paid") {
+    const syntheticEvent: VerifiedWebhookEvent = {
+      eventId: `reconcile:${session.id}`,
+      eventType: "checkout.session.completed",
+      eventCreated: new Date(),
+      livemode: false,
+      payload: { source: "verify_session", sessionId: session.id },
+      session,
+    };
+
+    const outcome = await prisma.$transaction(
+      async (tx) => settleVerifiedStripeEvent(tx, syntheticEvent),
+      PAYMENT_TX_OPTIONS,
+    );
+
+    if (outcome.receipt) {
+      await deliverPaymentReceipt(outcome.receipt);
+    }
+
+    const refreshed = await prisma.payment.findFirst({
+      where: { id: existing.id, merchantId: existing.merchantId },
+    });
+
+    return {
+      settled: outcome.error === null && refreshed?.status === "SUCCEEDED",
+      sessionStatus: session.status,
+      paymentStatus: session.paymentStatus,
+      payment: refreshed ?? existing,
+      invoiceId: existing.invoiceId,
+      merchantId: existing.merchantId,
+    };
+  }
+
+  if (session.status === "expired" && existing.status === "PENDING") {
+    await markExpired(existing);
+    const refreshed = await prisma.payment.findFirst({
+      where: { id: existing.id, merchantId: existing.merchantId },
+    });
+    return {
+      settled: false,
+      sessionStatus: session.status,
+      paymentStatus: session.paymentStatus,
+      payment: refreshed ?? existing,
+      invoiceId: existing.invoiceId,
+      merchantId: existing.merchantId,
+    };
+  }
+
+  return {
+    settled: false,
+    sessionStatus: session.status,
+    paymentStatus: session.paymentStatus,
+    payment: existing,
+    invoiceId: existing.invoiceId,
+    merchantId: existing.merchantId,
+  };
+}
+
 export const PaymentService = {
   createPayLink,
   listPayments,
   recordManualPayment,
+  reconcileStripeSession,
   toPaymentDto,
 };
 

@@ -32,6 +32,7 @@ async function getPayPage(payToken: string): Promise<IPublicInvoice> {
   const canPay = payable && onlinePaymentEnabled;
 
   return {
+    payToken: inv.payToken,
     merchant: {
       name: inv.merchant.name,
       logoUrl: inv.merchant.logoUrl,
@@ -91,4 +92,37 @@ async function startCheckout(payToken: string): Promise<ICheckoutResult> {
   return { redirectUrl: result.checkout.redirectUrl };
 }
 
-export const PayService = { getPayPage, getPayPdf, startCheckout };
+/**
+ * POST /pay/verify-session — verifies a Stripe Checkout Session directly with Stripe,
+ * settles the payment idempotently if paid, and returns the updated public invoice summary.
+ */
+async function verifyCheckoutSession(sessionId: string): Promise<IPublicInvoice> {
+  const reconciled = await PaymentService.reconcileStripeSession(sessionId);
+  if (!reconciled.invoiceId) {
+    throw notFound();
+  }
+
+  const invoice = await prisma.invoice.findUnique({
+    where: { id: reconciled.invoiceId },
+    select: { payToken: true },
+  });
+  if (!invoice) throw notFound();
+
+  const publicInvoice = await getPayPage(invoice.payToken);
+  const p = reconciled.payment;
+
+  return {
+    ...publicInvoice,
+    payment: p
+      ? {
+          id: p.id,
+          status: p.status,
+          amount: p.amount.toFixed(2),
+          gatewayTxnId: p.gatewayTxnId,
+          paidAt: p.paidAt,
+        }
+      : null,
+  };
+}
+
+export const PayService = { getPayPage, getPayPdf, startCheckout, verifyCheckoutSession };
