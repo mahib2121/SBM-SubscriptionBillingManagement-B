@@ -17,11 +17,23 @@ const ALLOWED_AUDIO_MIME_TYPES = [
   'audio/aac',
 ] as const
 
+const publicHistoryMessageSchema = z.object({
+  role: z.enum(['user', 'model']),
+  content: z.string().trim().min(1).max(400),
+})
+
 export const AiValidation = {
   chat: z
     .object({
       message: z.string().trim().min(1, 'Message cannot be empty').max(2000),
       history: z.array(historyMessageSchema).max(12).default([]),
+    })
+    .strict(),
+  publicChat: z
+    .object({
+      message: z.string().trim().min(1, 'Message cannot be empty').max(500),
+      history: z.array(publicHistoryMessageSchema).max(4).default([]),
+      faqId: z.string().trim().min(1).max(60).optional(),
     })
     .strict(),
   transcribe: z

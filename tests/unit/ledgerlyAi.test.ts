@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { stripEmojis } from '../../src/LedgerlyAI/ai.prompt'
+import {
+  buildPublicContextPrompt,
+  detectLanguage,
+  resolveDirectPublicAnswer,
+} from '../../src/LedgerlyAI/ai.public'
+import { LedgerlyAiService } from '../../src/LedgerlyAI/ai.service'
 import { executeReadOnlyGetTool, READ_ONLY_TOOLS, resolveToolRequest } from '../../src/LedgerlyAI/ai.tools'
 import { AiValidation } from '../../src/LedgerlyAI/ai.validation'
 
@@ -101,5 +107,63 @@ describe('LedgerlyAI prompt sanitizer & validation', () => {
         mimeType: 'text/html',
       }).success,
     ).toBe(false)
+    expect(
+      AiValidation.publicChat.parse({
+        message: '  pricing?  ',
+        faqId: 'pricing_plans',
+      }),
+    ).toEqual({
+      message: 'pricing?',
+      history: [],
+      faqId: 'pricing_plans',
+    })
+    expect(
+      AiValidation.publicChat.safeParse({
+        message: 'a'.repeat(501),
+        history: [],
+      }).success,
+    ).toBe(false)
+  })
+})
+
+describe('LedgerlyAI public FAQ knowledge base', () => {
+  it('detects English, Bangla, and Banglish reliably', () => {
+    expect(detectLanguage('What are Ledgerly pricing plans?')).toBe('en')
+    expect(detectLanguage('কাস্টমাররা কীভাবে ইনভয়েস পেমেন্ট করবে?')).toBe('bn')
+    expect(detectLanguage('Ledgerly te ki ki feature ache?')).toBe('banglish')
+  })
+
+  it('returns 0-token direct answers for quick prompts without calling fetch/Gemini', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+
+    const result = await LedgerlyAiService.publicChat({
+      message: 'What are Ledgerly pricing plans?',
+      history: [],
+      faqId: 'pricing_plans',
+    })
+
+    expect(result.mode).toBe('direct')
+    expect(result.reply).toContain('BDT 500.00')
+    expect(result.reply).toContain('BDT 2,500.00')
+    expect(result.reply).toContain('BDT 5,500.00')
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('returns localized direct Bangla and Banglish answers', () => {
+    const bn = resolveDirectPublicAnswer('কাস্টমাররা কীভাবে ইনভয়েস পেমেন্ট করবে?', 'customer_payment')
+    expect(bn).toContain('Stripe')
+    expect(bn).toContain('কাস্টমার')
+
+    const banglish = resolveDirectPublicAnswer('Ledgerly te ki ki feature ache?', 'what_is_ledgerly')
+    expect(banglish).toContain('shob feature')
+  })
+
+  it('builds a compact plain-text context prompt without JSON syntax overhead', () => {
+    const prompt = buildPublicContextPrompt('How does VAT work on invoices?')
+    expect(prompt).toContain('FACTS:')
+    expect(prompt).toContain('RELEVANT FAQS:')
+    expect(prompt).toContain('VAT')
+    expect(prompt).not.toContain('"tags":')
+    expect(prompt.length).toBeLessThan(3500)
   })
 })

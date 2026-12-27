@@ -26,6 +26,21 @@ const chat = catchAsync(async (req: Request, res: Response) => {
   })
 })
 
+const publicChat = catchAsync(async (req: Request, res: Response) => {
+  const result = await LedgerlyAiService.publicChat({
+    message: req.body.message,
+    history: req.body.history ?? [],
+    faqId: req.body.faqId,
+  })
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: 'Public AI response generated successfully',
+    data: result,
+  })
+})
+
 const transcribe = catchAsync(async (req: Request, res: Response) => {
   const result = await LedgerlyAiService.transcribe({
     audioBase64: req.body.audioBase64,
@@ -42,5 +57,6 @@ const transcribe = catchAsync(async (req: Request, res: Response) => {
 
 export const LedgerlyAiController = {
   chat,
+  publicChat,
   transcribe,
 }
