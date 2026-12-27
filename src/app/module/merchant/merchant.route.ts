@@ -11,4 +11,8 @@ router.use(auth(), checkTenant)
 router.get('/', MerchantController.get)
 router.patch('/', checkRole('OWNER'), validateRequest(MerchantValidation.update), MerchantController.update)
 
+const onboardingRouter = Router()
+onboardingRouter.post('/', auth(), validateRequest(MerchantValidation.create), MerchantController.create)
+
 export const MerchantRoutes = router
+export const MerchantsRoutes = onboardingRouter

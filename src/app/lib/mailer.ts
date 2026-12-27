@@ -30,13 +30,29 @@ const getTransporter = (): Transporter => {
     return transporter
 }
 
+const resolveFromAddress = (): string => {
+    const configured = config.smtp.from
+    const smtpUser = config.smtp.user?.trim()
+    // When using real SMTP (e.g. Gmail) and SMTP_FROM still holds the example/localhost placeholder,
+    // use the authenticated SMTP_USER address so providers do not reject or DMARC-quarantine the message.
+    if (
+        config.smtp.host &&
+        smtpUser &&
+        smtpUser.includes('@') &&
+        /@(example\.com|localhost)>?\s*$/i.test(configured)
+    ) {
+        return `Ledgerly Billing <${smtpUser}>`
+    }
+    return configured
+}
+
 /**
  * Sends one email. Throws on failure; callers that must never fail because of email
  * (API requests, billing jobs) catch the error themselves.
  * Never call this inside a database transaction.
  */
 const sendMail = async (input: IMailInput) => {
-    const info = await getTransporter().sendMail({ from: config.smtp.from, ...input })
+    const info = await getTransporter().sendMail({ from: resolveFromAddress(), ...input })
 
     if (!config.smtp.host) {
         console.log(`[mailer] SMTP_HOST is not set; email to ${input.to} was not sent: "${input.subject}"`)

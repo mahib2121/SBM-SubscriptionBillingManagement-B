@@ -6,6 +6,7 @@ import { clearAuthCookies, setAuthCookies } from '../../utils/cookie'
 import { sendResponse } from '../../utils/sendResponse'
 import { IClientInfo } from './auth.interface'
 import { AuthService } from './auth.service'
+import config from '../../config'
 
 const getClientInfo = (req: Request): IClientInfo => ({
     userAgent: req.get('user-agent'),
@@ -41,6 +42,21 @@ const login = catchAsync(async (req: Request, res: Response) => {
         data: { user, accessToken, refreshToken },
     })
 })
+
+const googleLogin = catchAsync(async (req: Request, res: Response) => {
+    const payload = req.body;
+
+    const { user, accessToken, refreshToken } = await AuthService.googleLogin(payload, getClientInfo(req));
+
+    setAuthCookies(res, accessToken, refreshToken)
+
+    sendResponse(res, {
+        statusCode: httpStatus.OK,
+        success: true,
+        message: "New tokens generated successfully",
+        data: { user, accessToken, refreshToken },
+    });
+});
 
 const getMe = catchAsync(async (req: Request, res: Response) => {
     if (!req.user) {
@@ -91,6 +107,7 @@ const logout = catchAsync(async (req: Request, res: Response) => {
 export const AuthController = {
     register,
     login,
+    googleLogin,
     getMe,
     refreshToken,
     logout,

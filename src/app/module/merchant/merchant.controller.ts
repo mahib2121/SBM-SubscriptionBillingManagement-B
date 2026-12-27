@@ -30,7 +30,19 @@ const update = catchAsync(async (req: Request, res: Response) => {
   })
 })
 
+const create = catchAsync(async (req: Request, res: Response) => {
+  const result = await MerchantService.create(req.user!.userId, req.body)
+
+  sendResponse(res, {
+    statusCode: httpStatus.CREATED,
+    success: true,
+    message: 'Merchant created successfully',
+    data: result,
+  })
+})
+
 export const MerchantController = {
+  create,
   get,
   update,
 }

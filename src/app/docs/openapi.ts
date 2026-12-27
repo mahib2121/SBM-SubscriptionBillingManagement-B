@@ -84,7 +84,14 @@ export const openApiSpec = {
     { name: 'Customers', description: 'Merchant customers and their subscriptions' },
     { name: 'Subscriptions', description: 'Subscription lifecycle management' },
     { name: 'Invoices', description: 'Invoices, their PDFs, email and void' },
+    { name: 'Payments', description: 'Payment ledger, Stripe Checkout pay-links, and manual payments' },
+    { name: 'Public Pay', description: 'Unauthenticated customer invoice view, PDF, and checkout' },
+    { name: 'Webhooks', description: 'Inbound payment gateway webhook receivers' },
+    { name: 'Simulation', description: 'Sandbox simulation clock and on-demand billing runner' },
+    { name: 'Activity', description: 'Append-only tenant audit trail' },
+    { name: 'Notifications', description: 'Live dashboard alerts (deadlines, renewals, recent events)' },
     { name: 'Analytics', description: 'MRR, churn, summary, and upcoming renewals' },
+    { name: 'Ledgerly AI', description: 'Read-only Gemini tool-calling assistant and voice-to-text' },
   ],
   components: {
     securitySchemes: {
@@ -1012,6 +1019,31 @@ export const openApiSpec = {
         },
       },
     },
+    '/subscriptions/{id}/change-plan': {
+      post: {
+        tags: ['Subscriptions'],
+        summary: 'Schedule a plan switch for the next billing period (OWNER, ADMIN)',
+        security: tenantAuth,
+        parameters: [idParam('Subscription ID')],
+        requestBody: {
+          required: true,
+          content: jsonContent({
+            type: 'object',
+            required: ['planId'],
+            additionalProperties: false,
+            properties: { planId: { type: 'string', minLength: 1 } },
+          }),
+        },
+        responses: {
+          '200': okResponse('Subscription plan change scheduled successfully', {
+            $ref: '#/components/schemas/Subscription',
+          }),
+          ...commonAuthErrors,
+          '404': errorRef('SUBSCRIPTION_NOT_FOUND or PLAN_NOT_FOUND'),
+          '409': errorRef('SUBSCRIPTION_ALREADY_ENDED, INVALID_SUBSCRIPTION_STATE, or SAME_PLAN'),
+        },
+      },
+    },
 
     // ─── Invoices ────────────────────────────────────────────
     '/invoices': {
@@ -1184,6 +1216,378 @@ export const openApiSpec = {
         responses: {
           '200': okResponse('Upcoming renewals retrieved successfully', { type: 'array', items: { type: 'object' } }, true),
           ...commonAuthErrors,
+        },
+      },
+    },
+
+    // ─── Onboarding & Invitations ────────────────────────────
+    '/merchants': {
+      post: {
+        tags: ['Merchant'],
+        summary: 'Create a new merchant and become its first OWNER (onboarding)',
+        security: bearerOnly,
+        requestBody: {
+          required: true,
+          content: jsonContent({
+            type: 'object',
+            required: ['name'],
+            additionalProperties: false,
+            properties: {
+              name: { type: 'string', minLength: 1, maxLength: 200 },
+              email: { type: ['string', 'null'], format: 'email' },
+              phone: { type: ['string', 'null'], maxLength: 30 },
+              address: { type: ['string', 'null'], maxLength: 500 },
+              logoUrl: { type: ['string', 'null'], format: 'uri' },
+              vatNumber: { type: ['string', 'null'], maxLength: 80 },
+              defaultCurrency: { type: 'string', pattern: '^[A-Za-z]{3}$', default: 'BDT' },
+              timezone: { type: 'string', default: 'Asia/Dhaka' },
+              vatRate: { oneOf: [{ type: 'number' }, { type: 'string' }], default: 0 },
+              invoicePrefix: { type: 'string', minLength: 1, maxLength: 20 },
+              invoiceDueDays: { type: 'integer', minimum: 0, maximum: 365, default: 7 },
+            },
+          }),
+        },
+        responses: {
+          '201': createdResponse('Merchant created successfully', { $ref: '#/components/schemas/Merchant' }),
+          '400': errorRef('Validation error'),
+          '401': errorRef('Missing, invalid, or expired access token'),
+        },
+      },
+    },
+    '/invitations/{token}': {
+      get: {
+        tags: ['Members'],
+        summary: 'Preview a team invitation by token (Public)',
+        parameters: [
+          {
+            name: 'token',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', minLength: 16, maxLength: 256 },
+          },
+        ],
+        responses: {
+          '200': okResponse('Invitation retrieved successfully', { type: 'object' }),
+          '400': errorRef('Malformed token'),
+          '404': errorRef('INVITATION_NOT_FOUND'),
+        },
+      },
+    },
+    '/invitations/accept': {
+      post: {
+        tags: ['Members'],
+        summary: 'Accept an email invitation and join the merchant team',
+        security: bearerOnly,
+        requestBody: {
+          required: true,
+          content: jsonContent({
+            type: 'object',
+            required: ['token'],
+            additionalProperties: false,
+            properties: { token: { type: 'string', minLength: 16, maxLength: 256 } },
+          }),
+        },
+        responses: {
+          '200': okResponse('Invitation accepted successfully', { type: 'object' }),
+          '401': errorRef('Not logged in'),
+          '403': errorRef('INVITATION_EMAIL_MISMATCH'),
+          '404': errorRef('INVITATION_NOT_FOUND'),
+          '409': errorRef('INVITATION_NOT_PENDING or MEMBER_ALREADY_EXISTS'),
+          '410': errorRef('INVITATION_EXPIRED'),
+        },
+      },
+    },
+
+    // ─── Payments & Public Pay ───────────────────────────────
+    '/payments': {
+      get: {
+        tags: ['Payments'],
+        summary: 'List payments with filters (OWNER, ADMIN)',
+        security: tenantAuth,
+        parameters: [
+          ...pageParams,
+          { name: 'status', in: 'query', schema: { type: 'string', enum: ['PENDING', 'SUCCEEDED', 'FAILED', 'REFUNDED'] } },
+          { name: 'gateway', in: 'query', schema: { type: 'string', enum: ['MANUAL', 'SSLCOMMERZ', 'STRIPE'] } },
+          {
+            name: 'method',
+            in: 'query',
+            schema: { type: 'string', enum: ['CARD', 'BKASH', 'NAGAD', 'BANK_TRANSFER', 'CASH', 'CHEQUE'] },
+          },
+          { name: 'invoiceId', in: 'query', schema: { type: 'string' } },
+          { name: 'search', in: 'query', schema: { type: 'string', maxLength: 100 } },
+          { name: 'from', in: 'query', schema: { type: 'string', format: 'date' } },
+          { name: 'to', in: 'query', schema: { type: 'string', format: 'date' } },
+        ],
+        responses: {
+          '200': okResponse('Payments retrieved successfully', { type: 'array', items: { type: 'object' } }, true),
+          ...commonAuthErrors,
+        },
+      },
+    },
+    '/invoices/{id}/pay-link': {
+      post: {
+        tags: ['Payments'],
+        summary: 'Create or reuse a Stripe Checkout session for an invoice (OWNER, ADMIN)',
+        security: tenantAuth,
+        parameters: [
+          idParam('Invoice ID'),
+          { name: 'Idempotency-Key', in: 'header', required: false, schema: { type: 'string', minLength: 1, maxLength: 255 } },
+        ],
+        responses: {
+          '200': okResponse('Payment link created', { type: 'object' }),
+          ...commonAuthErrors,
+          '404': errorRef('INVOICE_NOT_FOUND'),
+          '409': errorRef('INVOICE_NOT_PAYABLE, IDEMPOTENCY_KEY_CONFLICT, or PAYMENT_ALREADY_COMPLETED'),
+        },
+      },
+    },
+    '/invoices/{id}/payments': {
+      post: {
+        tags: ['Payments'],
+        summary: 'Record an offline/manual payment (cash, bKash, Nagad, cheque, bank transfer) (OWNER, ADMIN)',
+        security: tenantAuth,
+        parameters: [
+          idParam('Invoice ID'),
+          { name: 'Idempotency-Key', in: 'header', required: false, schema: { type: 'string', minLength: 1, maxLength: 255 } },
+        ],
+        requestBody: {
+          required: true,
+          content: jsonContent({
+            type: 'object',
+            required: ['amount', 'method'],
+            additionalProperties: false,
+            properties: {
+              amount: { oneOf: [{ type: 'number' }, { type: 'string' }], example: '2875.00' },
+              method: { type: 'string', enum: ['CARD', 'BKASH', 'NAGAD', 'BANK_TRANSFER', 'CASH', 'CHEQUE'] },
+              reference: { type: ['string', 'null'], maxLength: 255 },
+              note: { type: ['string', 'null'], maxLength: 1000 },
+              paidAt: { type: 'string', example: '2026-12-27' },
+            },
+          }),
+        },
+        responses: {
+          '201': createdResponse('Payment recorded successfully', { type: 'object' }),
+          '200': okResponse('Payment already recorded (idempotent replay)', { type: 'object' }),
+          ...commonAuthErrors,
+          '404': errorRef('INVOICE_NOT_FOUND'),
+          '409': errorRef('INVOICE_NOT_PAYABLE or IDEMPOTENCY_KEY_CONFLICT'),
+          '422': errorRef('INVALID_AMOUNT or OVERPAYMENT'),
+        },
+      },
+    },
+    '/pay/verify-session': {
+      post: {
+        tags: ['Public Pay'],
+        summary: 'Verify and settle a completed Stripe Checkout session and return invoice receipt',
+        requestBody: {
+          required: true,
+          content: jsonContent({
+            type: 'object',
+            required: ['sessionId'],
+            additionalProperties: false,
+            properties: { sessionId: { type: 'string', example: 'cs_test_a1b2c3' } },
+          }),
+        },
+        responses: {
+          '200': okResponse('Payment session verified', { type: 'object' }),
+          '404': errorRef('SESSION_NOT_FOUND or PAY_LINK_NOT_FOUND'),
+        },
+      },
+    },
+    '/pay/{payToken}': {
+      get: {
+        tags: ['Public Pay'],
+        summary: 'Public invoice summary for customer payment page',
+        parameters: [{ name: 'payToken', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          '200': okResponse('Invoice retrieved', { type: 'object' }),
+          '404': errorRef('PAY_LINK_NOT_FOUND'),
+        },
+      },
+    },
+    '/pay/{payToken}/pdf': {
+      get: {
+        tags: ['Public Pay'],
+        summary: 'Download invoice A4 PDF using public payToken',
+        parameters: [{ name: 'payToken', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          '200': {
+            description: 'The PDF file attachment',
+            content: { 'application/pdf': { schema: { type: 'string', format: 'binary' } } },
+          },
+          '404': errorRef('PAY_LINK_NOT_FOUND'),
+        },
+      },
+    },
+    '/pay/{payToken}/checkout': {
+      post: {
+        tags: ['Public Pay'],
+        summary: 'Start Stripe Checkout session from public pay page',
+        parameters: [{ name: 'payToken', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          '200': okResponse('Checkout started', { type: 'object' }),
+          '404': errorRef('PAY_LINK_NOT_FOUND'),
+          '409': errorRef('NOTHING_TO_PAY'),
+        },
+      },
+    },
+    '/webhooks/stripe': {
+      post: {
+        tags: ['Webhooks'],
+        summary: 'Receive and verify Stripe webhook events',
+        responses: {
+          '200': okResponse('Webhook received', { type: 'object' }),
+          '400': errorRef('INVALID_WEBHOOK_SIGNATURE'),
+        },
+      },
+    },
+
+    // ─── Simulation & Activity ───────────────────────────────
+    '/simulation/clock': {
+      get: {
+        tags: ['Simulation'],
+        summary: 'Read the sandbox simulation clock (OWNER, ADMIN)',
+        security: tenantAuth,
+        responses: {
+          '200': okResponse('Simulation clock retrieved successfully', { type: 'object' }),
+          ...commonAuthErrors,
+          '422': errorRef('SIMULATION_DISABLED'),
+        },
+      },
+      post: {
+        tags: ['Simulation'],
+        summary: 'Advance the sandbox clock by N days and run billing immediately (OWNER, ADMIN)',
+        security: tenantAuth,
+        requestBody: {
+          required: true,
+          content: jsonContent({
+            type: 'object',
+            required: ['advanceDays'],
+            additionalProperties: false,
+            properties: { advanceDays: { type: 'integer', minimum: 1, maximum: 365 } },
+          }),
+        },
+        responses: {
+          '200': okResponse('Simulation clock advanced and billing executed', { type: 'object' }),
+          ...commonAuthErrors,
+          '422': errorRef('SIMULATION_DISABLED'),
+        },
+      },
+      delete: {
+        tags: ['Simulation'],
+        summary: 'Reset the sandbox simulation clock back to real time (OWNER, ADMIN)',
+        security: tenantAuth,
+        responses: {
+          '200': okResponse('Simulation clock reset to real time', { type: 'object' }),
+          ...commonAuthErrors,
+          '422': errorRef('SIMULATION_DISABLED'),
+        },
+      },
+    },
+    '/simulation/run-billing': {
+      post: {
+        tags: ['Simulation'],
+        summary: 'Execute the billing and overdue job immediately for this sandbox merchant (OWNER, ADMIN)',
+        security: tenantAuth,
+        responses: {
+          '200': okResponse('Billing run completed successfully', { type: 'object' }),
+          ...commonAuthErrors,
+          '422': errorRef('SIMULATION_DISABLED'),
+        },
+      },
+    },
+    '/activity': {
+      get: {
+        tags: ['Activity'],
+        summary: 'List tenant audit trail entries, newest first (OWNER, ADMIN)',
+        security: tenantAuth,
+        parameters: [
+          ...pageParams,
+          { name: 'actorUserId', in: 'query', schema: { type: 'string' } },
+          { name: 'entityType', in: 'query', schema: { type: 'string' } },
+          { name: 'action', in: 'query', schema: { type: 'string' } },
+          { name: 'from', in: 'query', schema: { type: 'string', format: 'date' } },
+          { name: 'to', in: 'query', schema: { type: 'string', format: 'date' } },
+        ],
+        responses: {
+          '200': okResponse('Activity log retrieved successfully', { type: 'array', items: { type: 'object' } }, true),
+          ...commonAuthErrors,
+        },
+      },
+    },
+
+    '/notifications': {
+      get: {
+        tags: ['Notifications'],
+        summary: 'Live dashboard alerts for the bell menu (OWNER, ADMIN)',
+        security: tenantAuth,
+        responses: {
+          '200': okResponse('Notifications retrieved successfully', { type: 'array', items: { type: 'object' } }),
+          ...commonAuthErrors,
+        },
+      },
+    },
+
+    // ─── Ledgerly AI (Read-only GET Assistant) ───────────────
+    '/ai/chat': {
+      post: {
+        tags: ['Ledgerly AI'],
+        summary: 'Ask Ledgerly AI a read-only question (EN / Bangla / Banglish)',
+        security: tenantAuth,
+        requestBody: {
+          required: true,
+          content: jsonContent({
+            type: 'object',
+            required: ['message'],
+            additionalProperties: false,
+            properties: {
+              message: { type: 'string', minLength: 1, maxLength: 2000 },
+              history: {
+                type: 'array',
+                maxItems: 12,
+                items: {
+                  type: 'object',
+                  required: ['role', 'content'],
+                  properties: {
+                    role: { type: 'string', enum: ['user', 'model'] },
+                    content: { type: 'string' },
+                  },
+                },
+              },
+            },
+          }),
+        },
+        responses: {
+          '200': okResponse('AI response generated successfully', { type: 'object' }),
+          ...commonAuthErrors,
+          '503': errorRef('AI_NOT_CONFIGURED (missing GEMINI_API_KEY)'),
+        },
+      },
+    },
+    '/ai/transcribe': {
+      post: {
+        tags: ['Ledgerly AI'],
+        summary: 'Convert recorded speech (EN / Bangla / Banglish) to text',
+        security: tenantAuth,
+        requestBody: {
+          required: true,
+          content: jsonContent({
+            type: 'object',
+            required: ['audioBase64', 'mimeType'],
+            additionalProperties: false,
+            properties: {
+              audioBase64: { type: 'string' },
+              mimeType: { type: 'string', example: 'audio/webm' },
+            },
+          }),
+        },
+        responses: {
+          '200': okResponse('Audio transcribed successfully', {
+            type: 'object',
+            properties: { text: { type: 'string' } },
+          }),
+          ...commonAuthErrors,
+          '503': errorRef('AI_NOT_CONFIGURED (missing GEMINI_API_KEY)'),
         },
       },
     },

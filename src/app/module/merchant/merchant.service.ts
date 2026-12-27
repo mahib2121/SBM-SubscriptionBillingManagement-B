@@ -1,12 +1,27 @@
+import crypto from 'crypto'
 import httpStatus from 'http-status'
 import { Prisma } from '../../../generated/prisma/client'
 import { AppError } from '../../errors/AppError'
 import { prisma } from '../../lib/prisma'
 import { logActivity } from '../../utils/activityLog'
 import { money } from '../../utils/money'
-import { TMerchant, TMerchantUpdateInput } from './merchant.interface'
+import { TMerchant, TMerchantCreateInput, TMerchantUpdateInput } from './merchant.interface'
 
 const notFound = () => new AppError(httpStatus.NOT_FOUND, 'Merchant not found', 'MERCHANT_NOT_FOUND')
+
+const slugify = (name: string): string => {
+  const base = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+  return base || 'merchant'
+}
+
+const deriveInvoicePrefix = (name: string): string => {
+  const letters = name.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6)
+  return letters || 'INV'
+}
 
 const merchantSelect = {
   id: true,
@@ -73,7 +88,84 @@ const update = async (
   })
 }
 
+/** Creates a new merchant, assigns the caller as OWNER, and logs merchant.create. */
+const create = async (actorUserId: string, data: TMerchantCreateInput): Promise<TMerchant> => {
+  const baseSlug = slugify(data.name)
+  const invoicePrefix = data.invoicePrefix ?? deriveInvoicePrefix(data.name)
+
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const slug = attempt === 0 ? baseSlug : `${baseSlug}-${crypto.randomBytes(3).toString('hex')}`
+    try {
+      return await prisma.$transaction(async tx => {
+        const existing = await tx.merchant.findUnique({ where: { slug }, select: { id: true } })
+        if (existing) {
+          const suffix = crypto.randomBytes(3).toString('hex')
+          return createWithSlug(tx, actorUserId, data, `${baseSlug}-${suffix}`, invoicePrefix)
+        }
+        return createWithSlug(tx, actorUserId, data, slug, invoicePrefix)
+      })
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002' && attempt < 3) {
+        continue
+      }
+      throw err
+    }
+  }
+
+  throw new AppError(httpStatus.CONFLICT, 'Could not generate a unique merchant slug', 'MERCHANT_SLUG_CONFLICT')
+}
+
+const createWithSlug = async (
+  tx: Prisma.TransactionClient,
+  actorUserId: string,
+  data: TMerchantCreateInput,
+  slug: string,
+  invoicePrefix: string,
+): Promise<TMerchant> => {
+  const created = await tx.merchant.create({
+    data: {
+      name: data.name,
+      slug,
+      email: data.email ?? null,
+      phone: data.phone ?? null,
+      address: data.address ?? null,
+      logoUrl: data.logoUrl ?? null,
+      vatNumber: data.vatNumber ?? null,
+      defaultCurrency: data.defaultCurrency ?? 'BDT',
+      timezone: data.timezone ?? 'Asia/Dhaka',
+      vatRate: money.round(data.vatRate ?? 0),
+      invoicePrefix,
+      invoiceDueDays: data.invoiceDueDays ?? 7,
+      isSandbox: true,
+      isActive: true,
+    },
+    select: merchantSelect,
+  })
+
+  await tx.membership.create({
+    data: {
+      userId: actorUserId,
+      merchantId: created.id,
+      role: 'OWNER',
+    },
+  })
+
+  const after = money.formatDeep(created)
+
+  await logActivity(tx, {
+    merchantId: created.id,
+    actorUserId,
+    action: 'merchant.create',
+    entityType: 'Merchant',
+    entityId: created.id,
+    after,
+  })
+
+  return after
+}
+
 export const MerchantService = {
+  create,
   get,
   update,
 }

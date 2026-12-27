@@ -74,6 +74,17 @@ const resume = catchAsync(async (req: Request, res: Response) => {
     })
 })
 
+const changePlan = catchAsync(async (req: Request, res: Response) => {
+    const result = await SubscriptionService.changePlan(req.tenant!.merchantId, req.user!.userId, getId(req), req.body)
+
+    sendResponse(res, {
+        statusCode: httpStatus.OK,
+        success: true,
+        message: 'Subscription plan change scheduled successfully',
+        data: result,
+    })
+})
+
 export const SubscriptionController = {
     create,
     list,
@@ -81,4 +92,5 @@ export const SubscriptionController = {
     cancel,
     pause,
     resume,
+    changePlan,
 }

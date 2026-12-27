@@ -103,4 +103,15 @@ export default {
     blob: {
         enabled: Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim() || process.env.BLOB_STORE_ID?.trim()),
     },
+    // Gemini API (free tier) for Ledgerly AI read-only assistant & Speech-to-Text.
+    gemini: {
+        apiKey: process.env.GEMINI_API_KEY?.trim() || undefined,
+        models: [
+            "gemini-2.5-flash-lite",
+            "gemini-flash-lite-latest",
+            "gemini-2.5-flash",
+            "gemini-flash-latest",
+        ] as const,
+    },
+    google_client_id: process.env.GOOGLE_CLIENT_ID,
 };

@@ -32,3 +32,41 @@ export interface PaymentReceiptJob {
   merchantId: string;
   paymentId: string;
 }
+
+export interface RecordManualPaymentInput {
+  merchantId: string;
+  actorUserId: string;
+  invoiceId: string;
+  amount: string | number;
+  method: PaymentMethod;
+  reference?: string | null;
+  note?: string | null;
+  paidAt?: string;
+  idempotencyKey?: string;
+}
+
+export interface RecordManualPaymentResult {
+  payment: {
+    id: string;
+    amount: string;
+    currency: string;
+    method: PaymentMethod | null;
+    gateway: PaymentGateway;
+    status: PaymentStatus;
+    reference: string | null;
+    note: string | null;
+    paidAt: Date | null;
+  };
+  invoice: {
+    id: string;
+    number: string;
+    status: Invoice["status"];
+    amountPaid: string;
+    amountDue: string;
+    total: string;
+  };
+  subscription: {
+    id: string;
+    status: string;
+  } | null;
+}

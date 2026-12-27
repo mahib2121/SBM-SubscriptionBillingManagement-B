@@ -23,6 +23,9 @@ export const getStripeGateway = (): PaymentGatewayAdapter => {
   return stripeAdapter;
 };
 
+/** Whether online checkout (Stripe) is currently configured or mocked in tests. */
+export const isOnlineGatewayConfigured = (): boolean => Boolean(stripeAdapter || config.stripe.enabled);
+
 /** Test seam for isolated unit/integration tests. Never called by production code. */
 export const setStripeGatewayForTests = (adapter: PaymentGatewayAdapter | undefined): void => {
   stripeAdapter = adapter;
