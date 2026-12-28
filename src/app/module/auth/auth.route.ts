@@ -11,5 +11,6 @@ router.post('/login', validateRequest(AuthValidation.login), AuthController.logi
 router.get('/me', auth(), AuthController.getMe)
 router.post('/refresh-token', validateRequest(AuthValidation.refreshToken), AuthController.refreshToken)
 router.post('/logout', AuthController.logout)
+router.post("/google", AuthController.googleLogin);
 
 export const AuthRoutes = router

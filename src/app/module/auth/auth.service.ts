@@ -3,12 +3,14 @@ import crypto from 'crypto'
 import httpStatus from 'http-status'
 import config from '../../config'
 import { AppError } from '../../errors/AppError'
-import { Prisma } from '../../../generated/prisma/client'
+import { AuthProvider, PlatformRole, Prisma } from '../../../generated/prisma/client'
 import { prisma } from '../../lib/prisma'
 import { durationToMs } from '../../utils/duration'
 import { jwtUtils } from '../../utils/jwt'
-import { IClientInfo, IRequestUser } from './auth.interface'
+import { IClientInfo, IGoogleLoginPayload, IRequestUser } from './auth.interface'
 import { TLoginPayload, TRegisterPayload } from './auth.validation'
+import { TokenPayload } from 'google-auth-library'
+import { googleClient } from '../../lib/googleAuth'
 
 const BCRYPT_ROUNDS = 10
 
@@ -94,7 +96,12 @@ const login = async (payload: TLoginPayload, client: IClientInfo) => {
     const user = await prisma.user.findUnique({ where: { email: payload.email } })
 
     // Same message for unknown email and wrong password, so emails can't be enumerated.
-    const isPasswordMatched = user ? await bcrypt.compare(payload.password, user.passwordHash) : false
+
+    if (!user?.passwordHash && user?.authProvider === AuthProvider.GOOGLE) {
+        throw new AppError(httpStatus.BAD_REQUEST, "Password is not set yet. Please login with Google and set password")
+    }
+
+    const isPasswordMatched = user ? await bcrypt.compare(payload.password, user.passwordHash as string) : false
     if (!user || !isPasswordMatched) {
         throw new AppError(httpStatus.UNAUTHORIZED, 'Invalid email or password')
     }
@@ -109,6 +116,102 @@ const login = async (payload: TLoginPayload, client: IClientInfo) => {
     const tokens = await issueTokens(safeUser, client)
     return { user: safeUser, ...tokens }
 }
+
+const googleLogin = async (payload: IGoogleLoginPayload,  client: IClientInfo) => {
+    let googleIdTokenPayload: TokenPayload | null | undefined = null;
+    try {
+        const ticket = await googleClient.verifyIdToken({
+            idToken: payload.idToken,
+            audience: config.google_client_id,
+        });
+
+        googleIdTokenPayload = ticket.getPayload();
+    } catch (error) {
+        console.log("Google ID token verification failed", error);
+        throw new AppError(
+            httpStatus.UNAUTHORIZED,
+            "Invalid or expired Google ID token",
+        );
+    }
+
+    if (!googleIdTokenPayload) {
+        throw new AppError(
+            httpStatus.UNAUTHORIZED,
+            "Invalid or expired Google ID token",
+        );
+    }
+
+    if (!googleIdTokenPayload.email) {
+        throw new AppError(httpStatus.BAD_REQUEST, "Google email not found");
+    }
+    if (!googleIdTokenPayload.name) {
+        throw new AppError(
+            httpStatus.BAD_REQUEST,
+            "Google email user name not found",
+        );
+    }
+
+    const ifUserExistWithGoogleAuth = await prisma.user.findUnique({
+        where: {
+            email: googleIdTokenPayload.email,
+            platformRole: PlatformRole.USER,
+            googleId: googleIdTokenPayload.sub,
+        },
+    });
+
+    let user = ifUserExistWithGoogleAuth;
+
+    if (!ifUserExistWithGoogleAuth) {
+        const ifUserExistWithCredentials = await prisma.user.findUnique({
+            where: {
+                email: googleIdTokenPayload.email,
+                platformRole: PlatformRole.USER,
+                authProvider: AuthProvider.CREDENTIAL,
+            },
+        });
+
+        if (ifUserExistWithCredentials) {
+            if (!ifUserExistWithCredentials.emailVerified) {
+                throw new AppError(httpStatus.FORBIDDEN, "Email not verified");
+            }
+
+            if (ifUserExistWithCredentials.isActive !== true) {
+                throw new AppError(httpStatus.FORBIDDEN, "User account is not active");
+            }
+
+            user = await prisma.user.update({
+                where: {
+                    id: ifUserExistWithCredentials.id,
+                },
+
+                data: {
+                    googleId: googleIdTokenPayload.sub,
+                    lastLoginAt: new Date()
+                },
+            });
+        } else {
+            // Google Register
+            user = await prisma.user.create({
+                data: {
+                    name: googleIdTokenPayload.name,
+                    email: googleIdTokenPayload.email,
+                    platformRole: PlatformRole.USER,
+                    googleId: googleIdTokenPayload.sub,
+                    authProvider: AuthProvider.GOOGLE,
+                    emailVerified: new Date(),
+                    needPasswordChange: true
+                }
+            });
+        }
+    }
+
+    if (!user) {
+        throw new AppError(httpStatus.NOT_FOUND, "User not found");
+    }
+
+    const tokens = await issueTokens(user, client)
+    return { user, ...tokens }
+};
 
 const getMe = async (requestUser: IRequestUser) => {
     const user = await prisma.user.findUnique({
@@ -190,6 +293,7 @@ const logout = async (token: string | undefined) => {
 export const AuthService = {
     register,
     login,
+    googleLogin,
     getMe,
     refreshToken,
     logout,

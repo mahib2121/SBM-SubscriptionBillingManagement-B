@@ -13,3 +13,7 @@ export interface IClientInfo {
     userAgent?: string
     ipAddress?: string
 }
+
+export interface IGoogleLoginPayload {
+	idToken: string;
+}

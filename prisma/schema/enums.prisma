@@ -105,3 +105,8 @@ enum NotificationStatus {
   SENT
   FAILED
 }
+
+enum AuthProvider {
+  GOOGLE
+  CREDENTIAL
+}
