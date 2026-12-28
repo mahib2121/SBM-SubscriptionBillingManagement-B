@@ -151,62 +151,53 @@ const googleLogin = async (payload: IGoogleLoginPayload,  client: IClientInfo) =
         );
     }
 
-    const ifUserExistWithGoogleAuth = await prisma.user.findUnique({
+    const existingUser = await prisma.user.findUnique({
         where: {
             email: googleIdTokenPayload.email,
-            platformRole: PlatformRole.USER,
-            googleId: googleIdTokenPayload.sub,
         },
     });
 
-    let user = ifUserExistWithGoogleAuth;
+    let user: Omit<NonNullable<typeof existingUser>, 'passwordHash'>;
 
-    if (!ifUserExistWithGoogleAuth) {
-        const ifUserExistWithCredentials = await prisma.user.findUnique({
-            where: {
-                email: googleIdTokenPayload.email,
-                platformRole: PlatformRole.USER,
-                authProvider: AuthProvider.CREDENTIAL,
-            },
-        });
+    if (existingUser) {
+        assertCanLogIn(existingUser);
 
-        if (ifUserExistWithCredentials) {
-            if (!ifUserExistWithCredentials.emailVerified) {
+        if (existingUser.googleId && existingUser.googleId !== googleIdTokenPayload.sub) {
+            throw new AppError(
+                httpStatus.CONFLICT,
+                "This email is already linked to a different Google account",
+            );
+        }
+
+        if (!existingUser.googleId && existingUser.authProvider === AuthProvider.CREDENTIAL) {
+            if (!existingUser.emailVerified) {
                 throw new AppError(httpStatus.FORBIDDEN, "Email not verified");
             }
-
-            if (ifUserExistWithCredentials.isActive !== true) {
-                throw new AppError(httpStatus.FORBIDDEN, "User account is not active");
-            }
-
-            user = await prisma.user.update({
-                where: {
-                    id: ifUserExistWithCredentials.id,
-                },
-
-                data: {
-                    googleId: googleIdTokenPayload.sub,
-                    lastLoginAt: new Date()
-                },
-            });
-        } else {
-            // Google Register
-            user = await prisma.user.create({
-                data: {
-                    name: googleIdTokenPayload.name,
-                    email: googleIdTokenPayload.email,
-                    platformRole: PlatformRole.USER,
-                    googleId: googleIdTokenPayload.sub,
-                    authProvider: AuthProvider.GOOGLE,
-                    emailVerified: new Date(),
-                    needPasswordChange: true
-                }
-            });
         }
-    }
 
-    if (!user) {
-        throw new AppError(httpStatus.NOT_FOUND, "User not found");
+        user = await prisma.user.update({
+            where: { id: existingUser.id },
+            data: {
+                googleId: existingUser.googleId ?? googleIdTokenPayload.sub,
+                lastLoginAt: new Date(),
+            },
+            omit: { passwordHash: true },
+        });
+    } else {
+        // Google Register
+        user = await prisma.user.create({
+            data: {
+                name: googleIdTokenPayload.name,
+                email: googleIdTokenPayload.email,
+                platformRole: PlatformRole.USER,
+                googleId: googleIdTokenPayload.sub,
+                authProvider: AuthProvider.GOOGLE,
+                emailVerified: new Date(),
+                needPasswordChange: true,
+                lastLoginAt: new Date(),
+            },
+            omit: { passwordHash: true },
+        });
     }
 
     const tokens = await issueTokens(user, client)
