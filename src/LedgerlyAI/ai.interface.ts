@@ -25,6 +25,17 @@ export interface IAiChatResult {
   sources: IAiSource[]
 }
 
+export interface IAiPublicChatInput {
+  message: string
+  history: IAiChatMessage[]
+  faqId?: string
+}
+
+export interface IAiPublicChatResult {
+  reply: string
+  mode: 'direct' | 'ai'
+}
+
 export interface IAiTranscribeInput {
   audioBase64: string
   mimeType: string

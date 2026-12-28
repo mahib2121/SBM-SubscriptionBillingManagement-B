@@ -1,233 +1,236 @@
-# Subscription Billing Platform: backend API
+# Ledgerly — Subscription Billing Platform (Backend API)
 
-A multi-tenant subscription billing API. A business (a **merchant**) defines its products and plans, puts its customers on subscriptions, and the system invoices them every billing cycle, collects payment and reports recurring revenue.
+## 1. Project Overview
 
-The first market is Bangladesh: prices are in BDT, time is in Asia/Dhaka, invoices carry VAT, and payments go through SSLCommerz (cards, bKash, Nagad) or are recorded by hand (bank transfer, cash, cheque).
+### Live Links
 
-This repository is the backend only. The frontend is a separate Next.js app.
+- **Frontend Application:** [ledgerly-pixelhero.vercel.app](https://ledgerly-pixelhero.vercel.app)
+- **Backend API:** [ledgerly-express-backend.vercel.app](https://ledgerly-express-backend.vercel.app)
+- **Interactive API Documentation (Scalar / OpenAPI 3.1):** [ledgerly-express-backend.vercel.app/docs](https://ledgerly-express-backend.vercel.app/docs) ([raw spec](https://ledgerly-express-backend.vercel.app/openapi.json))
 
-## How it works
+### Abstract
 
-1. A merchant signs up and sets its currency, VAT rate and invoice prefix.
-2. It creates a **Product** ("Accounting Software") and a **Plan** for it ("Pro Monthly", 2,500 BDT per month, 14-day trial).
-3. It adds a **Customer** and creates a **Subscription** to the plan.
-4. When the trial ends, and every cycle after that, the billing job creates an **Invoice** with VAT and emails a pay link.
-5. The customer pays through SSLCommerz, or the merchant records a **Payment** by hand.
-6. A paid invoice keeps the subscription ACTIVE. An unpaid invoice becomes OVERDUE after its due date, and the subscription becomes PAST_DUE.
-7. The dashboard shows MRR, renewals and overdue money.
+Ledgerly is a multi-tenant subscription billing REST API built for SaaS and recurring-revenue businesses in Bangladesh. Merchants define products and plans in BDT, subscribe customers with free trials and VAT-inclusive invoicing, collect payments online through Stripe Checkout or manually via bKash, Nagad, and bank transfer, and track recurring revenue in real time. An integrated read-only Gemini assistant (**Ledgerly AI**) answers live business questions in English, Bangla, and Banglish while enforcing the active user's role and tenant permissions through Express middleware.
 
+---
+
+## 2. User Journey by Role
+
+### 2.1 Merchant Owner (`OWNER`)
+
+```text
+Register / Google Sign-In ──► Create Merchant Workspace (BDT, VAT %, Asia/Dhaka, Invoice Prefix)
+   ├──► Invite Team Admins by Email ──► Manage Member Roles & Revoke Pending Invites
+   ├──► Configure Products & Plans (Monthly / Yearly / Custom Interval, Trial Days, Setup Fee)
+   ├──► Add Customers ──► Start Subscriptions (Trialing or Immediate Active Invoice)
+   ├──► Issue & Manage Invoices ──► Copy Public Pay Link / Download A4 PDF / Record Manual Payment
+   ├──► Advance Simulation Clock (+Days / Custom Date) ──► Trigger Renewal & Overdue Billing Runs
+   └──► View MRR, Churn, Activity Audit Log, Alert Bell & Ask Ledgerly AI (all 21 GET tools)
 ```
-Merchant
-  Product -> Plan
-  Customer -> Subscription (on a Plan) -> Invoice -> Payment
+
+### 2.2 Merchant Admin (`ADMIN`)
+
+```text
+Open Emailed Invite Link ──► Register or Sign In ──► Accept Invitation into Merchant Workspace
+   ├──► Switch Active Business Workspace (`X-Merchant-Id`)
+   ├──► Create & Update Products, Plans, Customers, and Subscriptions (Pause / Resume / Change Plan / Cancel)
+   ├──► Generate Stripe Pay Links, Record Manual Payments (bKash / Nagad / Cash / Bank), or Void Unpaid Invoices
+   ├──► Monitor Dashboard MRR Trend, Upcoming Renewals, Overdue Alerts, and Activity Feed
+   └──► Ask Ledgerly AI in English, Bangla, or Banglish (Owner-only settings & team tools return 403)
 ```
 
-Example: a 2,500 BDT plan plus 15% VAT (375 BDT) gives an invoice total of 2,875 BDT.
+### 2.3 Customer (Billed End-Client — No Login Required)
 
-A **User** works for a merchant (as OWNER or ADMIN) and logs in. A **Customer** is the merchant's own client: they never log in and pay through an emailed link.
+```text
+Receive Invoice Email ──► Open Unguessable Public Pay Page (`/pay/:payToken`)
+   ├──► Inspect Line Items, VAT Breakdown, Due Date, and Download Official A4 Invoice PDF
+   ├──► Click "Pay Now" ──► Complete Card Payment on Hosted Stripe Checkout
+   └──► Redirect to `/payment/success` ──► Server Verifies Session with Stripe ──► View Paid Receipt & Email Confirmation
+```
 
-## Tech stack
+### 2.4 Public Visitor & Platform Admin (`PLATFORM_ADMIN`)
 
-- Node.js, Express 5, TypeScript (built with tsup, run in development with tsx)
-- PostgreSQL with Prisma 7 (`@prisma/adapter-pg`)
-- Zod for request validation
-- JWT access tokens and rotating refresh tokens (bcrypt for passwords)
-- Nodemailer for email
-- Vitest for tests
-- Planned: pg-boss for background jobs, S3-compatible storage for invoice PDFs, SSLCommerz for payments
+```text
+Public Visitor ──► Landing Page (`/`) ──► Ask Ledgerly AI Public Guide (Pricing, Billing, VAT & Stripe FAQs)
 
-## Getting started
+Platform Admin (`User.platformRole = PLATFORM_ADMIN`) ──► Cross-merchant operator flag stored on User alongside tenant memberships
+```
 
-### Requirements
+---
 
-- Node.js 20 or later
-- PostgreSQL
-- npm
+## 3. Project Specification
 
-### Install
+| Category | Technology |
+| --- | --- |
+| Runtime & Framework | Node.js, Express.js 5, TypeScript (ESM) |
+| ORM & Database | Prisma 7 (`@prisma/adapter-pg`) on PostgreSQL (Neon Serverless) |
+| Authentication | JWT (`HttpOnly` rotating refresh tokens, `bcryptjs`, Google OAuth via `google-auth-library`) |
+| Schema Validation | Zod 4 (`validateRequest` middleware for body, query, and params) |
+| Online Payments | Stripe Checkout & Signed Webhooks (`stripe` SDK, test-mode guarded) |
+| Background Jobs | `pg-boss` PostgreSQL queue worker (`src/worker.ts`) + sandbox Simulation Clock |
+| AI Assistant & Voice | Google Gemini REST API (`gemini-2.5-flash-lite` / `gemini-2.5-flash` fallback chain) |
+| PDF & Storage | `pdf-lib` (A4 invoice generator) with optional private `@vercel/blob` storage |
+| Email Delivery | Nodemailer over SMTP (transactional invoice, receipt, reminder, trial, and invite templates) |
+| API Documentation | OpenAPI 3.1 + Scalar Express API Reference (`/docs` and `/openapi.json`) |
+| Build & Testing | `tsup` bundler, `tsx` dev runner, Vitest 4 (unit + isolated database integration suites) |
+| Deployment | Vercel Serverless (`api/index.js` + `vercel.json`) |
+
+---
+
+## 4. Advanced Features
+
+1. **Strict Multi-Tenant Isolation (`X-Merchant-Id`)**
+   - **Problem:** Users can belong to multiple businesses with different roles (`OWNER` in one, `ADMIN` in another), and one tenant must never read or mutate another tenant's billing records.
+   - **Solution:** `checkTenant` verifies an active `Membership` for `X-Merchant-Id` on every merchant route, attaches the verified `merchantRole`, and scopes all Prisma queries and unique invoice numbers (`PREFIX-YYYY-NNNN`) by `merchantId`.
+
+2. **Exact Decimal Money & Immutable Invoice Snapshots**
+   - **Problem:** Floating-point math introduces rounding drift on VAT calculations, and later edits to a customer profile or plan price can corrupt historical tax invoices.
+   - **Solution:** Every monetary column uses `Decimal(14, 2)` with `Prisma.Decimal` arithmetic. At issue time, invoices copy customer billing fields (`billTo*`), VAT rate, and plan pricing so issued invoices remain immutable audit documents.
+
+3. **Dual-Path Idempotent Stripe Settlement (Signed Webhooks + Session Verification)**
+   - **Problem:** Relying only on browser redirects misses closed tabs, while relying only on webhooks leaves the payment success screen waiting on `PENDING` if webhook delivery lags.
+   - **Solution:** Both `POST /api/v1/webhooks/stripe` (raw-body HMAC signature verification + unique `WebhookEvent` deduplication) and `POST /api/v1/pay/verify-session` (direct server-to-Stripe `checkout.sessions.retrieve` verification) converge on the same transactional `PENDING -> SUCCEEDED` settlement, updating `amountPaid`, marking the invoice `PAID`, reactivating `PAST_DUE` subscriptions, and awaiting SMTP receipt delivery before the serverless function exits.
+
+4. **Per-Merchant Simulation Clock & Billing Engine**
+   - **Problem:** Reviewers cannot wait 14 days for a trial to end or 30 days for a monthly renewal and overdue transition during a live demonstration.
+   - **Solution:** Sandbox merchants own an isolated `SystemClock` (`getNow(merchantId)`). Advancing the clock in `/settings/simulation` runs the exact same transactional renewal, trial-conversion, scheduled plan-change, and overdue-marking logic used by the `pg-boss` worker.
+
+5. **Zero-Migration Live Dashboard Alert Feed**
+   - **Problem:** Background notification fan-out tables go stale when the simulation clock jumps forward.
+   - **Solution:** `GET /api/v1/notifications` computes live alerts in parallel from indexed `Invoice` (overdue and due within 5 days), `Subscription` (trials ending and renewals approaching), `Invitation` (pending team invites for `OWNER`), and `ActivityLog` tables relative to the merchant's current `getNow(merchantId)`.
+
+---
+
+## 5. AI Feature Specification (Ledgerly AI)
+
+All AI backend logic is isolated inside `src/LedgerlyAI/` and supports **English**, **Bangla**, and **Banglish** (Bengali written in Latin script), matching the language of each question automatically. Responses use plain, natural explanations with automatic emoji stripping and clickable dashboard source links.
+
+- **Authenticated Merchant Assistant (`POST /api/v1/ai/chat`)**
+  - **Read-Only by Construction:** Exposes **21 `GET`-only function declarations** (analytics, MRR trend, churn, renewals, invoices, payments, subscriptions, customers, products, plans, activity logs, merchant settings, team members, and simulation clock). No `POST`, `PATCH`, or `DELETE` tool exists.
+  - **Middleware-Enforced RBAC:** `LedgerlyAI` never queries Prisma directly and never asks the LLM to enforce permissions. Every tool call makes an internal `GET` request forwarding the caller's real `Cookie` / `Authorization` and `X-Merchant-Id` headers through Express `auth() -> checkTenant -> checkRole()`. If an `ADMIN` asks for owner-only settings or team data, Express returns `403 INSUFFICIENT_ROLE` and the assistant explains that owner access is required.
+- **Multimodal Speech-to-Text (`POST /api/v1/ai/transcribe`)**
+  - Accepts short base64 WebM/OGG/MP4 voice recordings (up to `6MB` route-scoped limit) and transcribes spoken Bangla, English, or Banglish directly into text with `temperature: 0.0`.
+- **Token-Efficient Public Landing FAQ (`POST /api/v1/ai/public-chat`)**
+  - Operates with zero authentication, zero database access, and zero tool declarations (`16KB` body cap, `15 req/min` IP rate limit).
+  - **Tier 0 (`0` Gemini tokens):** Instant trilingual answers from `public-faq-kb.json` for starter prompts and high-confidence FAQ matches.
+  - **Tier 1 (`~300` input tokens, `260` output token cap):** Slices only the top 4 keyword-scored FAQs into plain bullet text for `gemini-2.5-flash-lite`.
+
+### Ledgerly AI Architecture Diagram
+
+[![Ledgerly AI Architecture](files/LedgerlyAI.png)](files/LedgerlyAI.png)
+
+Editable draw.io source: [files/LedgerlyAI.drawio](files/LedgerlyAI.drawio) (open at [app.diagrams.net](https://app.diagrams.net)).
+
+---
+
+## 6. Database Schema (ER Diagram)
+
+The PostgreSQL schema is organized into 7 modular `.prisma` files containing **18 models** across 6 domains: Identity (`User`, `RefreshToken`), Tenancy (`Merchant`, `Membership`, `Invitation`, `SystemClock`), Catalog & Customers (`Product`, `Plan`, `Customer`), Subscriptions (`Subscription`, `SubscriptionEvent`), Invoicing (`Invoice`, `InvoiceLineItem`), and Payments & Audit (`Payment`, `PaymentGatewayConfig`, `WebhookEvent`, `Notification`, `ActivityLog`).
+
+[![Ledgerly Entity Relationship Diagram](files/DatabaseSchema.png)](files/DatabaseSchema.png)
+
+Editable draw.io source: [files/DatabaseSchema.drawio](files/DatabaseSchema.drawio) (open at [app.diagrams.net](https://app.diagrams.net)).
+
+---
+
+## 7. Folder Structure
+
+```text
+SBM-SubscriptionBillingManagement-B/
+├── api/
+│   └── index.js                      # Vercel serverless entry (re-exports dist/app.js)
+├── files/
+│   ├── DatabaseSchema.drawio         # Editable draw.io ER diagram
+│   ├── DatabaseSchema.png            # Rendered ER diagram
+│   ├── DatabaseSchema.svg
+│   ├── LedgerlyAI.drawio             # Editable draw.io AI architecture diagram
+│   ├── LedgerlyAI.png                # Rendered AI architecture diagram
+│   └── LedgerlyAI.svg
+├── prisma/
+│   ├── migrations/                   # SQL migration history
+│   ├── schema/                       # Modular Prisma 7 schema (18 models)
+│   │   ├── catalog.prisma            # Product, Plan
+│   │   ├── customer.prisma           # Customer
+│   │   ├── enums.prisma              # Roles, billing intervals, lifecycle & payment enums
+│   │   ├── invoice.prisma            # Invoice, InvoiceLineItem
+│   │   ├── merchant.prisma           # Merchant, Membership, Invitation
+│   │   ├── payment.prisma            # Payment, PaymentGatewayConfig, WebhookEvent
+│   │   ├── schema.prisma             # Generator & PostgreSQL datasource
+│   │   ├── subscription.prisma       # Subscription, SubscriptionEvent
+│   │   ├── system.prisma             # Notification, ActivityLog, SystemClock
+│   │   └── user.prisma               # User, RefreshToken
+│   └── seed.ts                       # Practical Bangladeshi business & role seeder
+├── src/
+│   ├── LedgerlyAI/                   # Read-only Gemini assistant, STT & public FAQ module
+│   │   ├── ai.controller.ts
+│   │   ├── ai.interface.ts
+│   │   ├── ai.prompt.ts
+│   │   ├── ai.public.ts
+│   │   ├── ai.route.ts
+│   │   ├── ai.service.ts
+│   │   ├── ai.tools.ts               # 21 strict GET-only tool declarations & dispatcher
+│   │   ├── ai.validation.ts
+│   │   └── public-faq-kb.json        # Trilingual zero-token FAQ knowledge base
+│   ├── app/
+│   │   ├── config/
+│   │   │   └── index.ts              # Validated env loader (JWT, SMTP, Stripe test guard, Gemini)
+│   │   ├── docs/
+│   │   │   └── openapi.ts            # OpenAPI 3.1 specification (61 operations)
+│   │   ├── errors/
+│   │   │   └── AppError.ts
+│   │   ├── lib/                      # Prisma adapter, Google OAuth, Nodemailer, Blob storage
+│   │   ├── middleware/               # checkAuth, checkTenant, checkRole, validateRequest, errors
+│   │   ├── module/                   # Feature modules (route, validation, controller, service, interface)
+│   │   │   ├── activity/             # Append-only audit log
+│   │   │   ├── analytics/            # MRR, churn, revenue summary, upcoming renewals
+│   │   │   ├── auth/                 # Register, login, Google sign-in, me, refresh, logout
+│   │   │   ├── billing/              # Renewal/overdue processor & sandbox simulation endpoints
+│   │   │   ├── customer/             # Customer CRUD & search
+│   │   │   ├── gateway/              # Stripe Checkout adapter & currency minor-unit conversion
+│   │   │   ├── invoice/              # Invoice lifecycle & A4 PDF builder
+│   │   │   ├── member/               # Team members & email invitations
+│   │   │   ├── merchant/             # Workspace onboarding & merchant settings
+│   │   │   ├── notification/         # Transactional email records & live dashboard alert feed
+│   │   │   ├── pay/                  # Public pay page, checkout start, PDF, and session verification
+│   │   │   ├── payment/              # Manual payments, pay-links & idempotent Stripe settlement
+│   │   │   ├── plan/                 # Billing plans & archiving
+│   │   │   ├── product/              # Product catalog
+│   │   │   ├── subscription/         # Trial, pause, resume, plan change & cancellation lifecycle
+│   │   │   └── webhook/              # Raw-body signed Stripe webhook receiver
+│   │   └── utils/                    # Decimal money, timezone/anchor-day clock, JWT, cookies, pagination
+│   ├── app.ts                        # Express 5 pipeline & route mounting
+│   ├── server.ts                     # HTTP server bootstrap
+│   └── worker.ts                     # pg-boss background billing worker
+├── tests/
+│   ├── helpers/                      # Test server & fixture helpers
+│   ├── integration/                  # Isolated PostgreSQL integration test suites
+│   └── unit/                         # Fast database-free unit tests
+├── .env.example
+├── package.json
+├── prisma.config.ts
+├── tsconfig.json
+├── tsup.config.ts
+├── vercel.json
+└── vitest.config.ts
+```
+
+---
+
+## 8. Local Setup & Commands
 
 ```bash
-git clone <repository-url>
-cd project-starter-kit-express
 npm install
+cp .env.example .env      # configure DATABASE_URL, JWT_ACCESS_SECRET, STRIPE_*, SMTP_*, GEMINI_API_KEY
+npm run db:deploy         # apply Prisma migrations
+npx tsx prisma/seed.ts    # optional: seed Bangladeshi demo businesses & role accounts
+npm run dev               # start API on http://localhost:5000 (Scalar docs at /docs)
 ```
 
-`npm install` also runs `prisma generate`, which writes the Prisma client to `src/generated/prisma`.
-
-### Environment
-
-```bash
-cp .env.example .env
-```
-
-| Variable | Required | Purpose |
-|---|---|---|
-| `DATABASE_URL` | yes | PostgreSQL connection string |
-| `JWT_ACCESS_SECRET` | yes | Secret for signing access tokens |
-| `JWT_ACCESS_EXPIRES_IN` | no | Access token lifetime, default `15m` |
-| `JWT_REFRESH_EXPIRES_IN` | no | Refresh token lifetime, default `7d` |
-| `PORT` | no | API port, default `5000` |
-| `NODE_ENV` | no | `development` shows error details and stack traces |
-| `FRONTEND_URL` | no | Allowed CORS origin |
-| `TEST_DATABASE_URL` | for integration tests | A separate database. Tests refuse to run without it |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | no | Email. With `SMTP_HOST` empty, emails are logged instead of sent |
-
-Never commit `.env`.
-
-### Database
-
-Apply the existing migrations:
-
-```bash
-npm run db:deploy
-```
-
-### Run
-
-```bash
-npm run dev          # development, reloads on change
-npm run build        # prisma generate + tsup into dist/
-npm start            # run the build
-```
-
-The API listens on `http://localhost:5000`.
-
-## Scripts
-
-| Command | What it does |
-|---|---|
-| `npm run dev` | Start the API with tsx in watch mode |
-| `npm run build` | Generate the Prisma client and bundle with tsup |
-| `npm start` | Run `dist/server.js` |
-| `npm run typecheck` | `tsc --noEmit` over `src` and `tests` |
-| `npm test` | All tests |
-| `npm run test:unit` | Unit tests, no database needed |
-| `npm run test:integration` | Integration tests against `TEST_DATABASE_URL` |
-| `npm run db:deploy` | Apply migrations (`prisma migrate deploy`) |
-| `npx prisma validate` / `format` / `generate` | Check, format or regenerate from the schema |
-
-## Tests
-
-Unit tests live in `tests/unit` and need no database. Integration tests live in `tests/integration` and run against `TEST_DATABASE_URL`, which must point to a different database than `DATABASE_URL`. Prepare that database once:
-
-```bash
-DATABASE_URL=$TEST_DATABASE_URL npx prisma migrate deploy
-npm run test:integration
-```
-
-## Project structure
-
-```
-prisma/
-  schema/            one .prisma file per area, 18 models
-  migrations/
-src/
-  app.ts             Express app; routes are registered here
-  server.ts          starts the API
-  generated/prisma/  generated Prisma client (not committed)
-  app/
-    config/          environment variables
-    errors/          AppError
-    lib/             prisma client, tenant-scoped client, mailer
-    middleware/      auth, checkTenant, checkRole, validateRequest, error handler
-    utils/           response, pagination, money, clock, activity log, JWT, cookies
-    module/          one folder per feature
-tests/
-  unit/
-  integration/
-docs/                project description
-api/index.js         Vercel entry
-```
-
-Every feature module has the same five files:
-
-| File | Responsibility |
-|---|---|
-| `*.route.ts` | Paths and middleware order |
-| `*.validation.ts` | Zod schemas for body, params and query |
-| `*.controller.ts` | Reads the request, calls the service, sends the response |
-| `*.service.ts` | Business rules, transactions and Prisma queries |
-| `*.interface.ts` | Shared types |
-
-`src/app/module/auth` is the reference module.
-
-## API
-
-Base path: `/api/v1`
-
-### Auth (done)
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| POST | `/api/v1/auth/register` | Create an account |
-| POST | `/api/v1/auth/login` | Log in, returns tokens and sets cookies |
-| GET | `/api/v1/auth/me` | Current user and their merchants |
-| POST | `/api/v1/auth/refresh-token` | Rotate the refresh token |
-| POST | `/api/v1/auth/logout` | Revoke the refresh token |
-
-Send the access token as `Authorization: Bearer <token>` or the `accessToken` cookie.
-
-### Merchant-scoped requests
-
-Every merchant endpoint also needs the `X-Merchant-Id` header. The API checks that the logged-in user is a member of that merchant, and every query is limited to that merchant's data.
-
-| Status | Meaning |
-|---|---|
-| 400 `MERCHANT_ID_REQUIRED` | Header missing |
-| 403 `MERCHANT_ACCESS_DENIED` | Not a member, or the merchant is inactive |
-| 403 `INSUFFICIENT_ROLE` | Role not allowed for this action |
-
-### Responses
-
-Success:
-
-```json
-{ "success": true, "statusCode": 200, "message": "...", "data": {}, "meta": { "page": 1, "limit": 20, "total": 41, "totalPages": 3 } }
-```
-
-`meta` appears on lists only. Money is returned as a string with two decimals, for example `"2875.00"`.
-
-Error:
-
-```json
-{ "success": false, "statusCode": 422, "code": "PLAN_INACTIVE", "message": "..." }
-```
-
-## Roadmap
-
-Auth and the shared helpers are done. The other modules have empty skeletons and are built in this order:
-
-1. `merchant`, `member`: merchant settings, team invitations and roles
-2. `product`, `plan`: catalog
-3. `customer`
-4. `invoice`: numbering, VAT and voiding
-5. `subscription`: trial, cancel, pause, resume and plan change
-6. `billing`: renewal and overdue jobs, the simulation clock and a separate worker process
-7. `payment`: manual payments with idempotency
-8. `gateway`, `pay`, `webhook`: SSLCommerz, the public pay page and payment callbacks
-9. `notification`: email queue and invoice PDFs
-10. `analytics`, `activity`: dashboard summary and audit log
-
-Not in the MVP: payment reminders and dunning, refunds, credit notes, coupons, proration, detailed revenue analytics, a customer portal, a public API and Stripe.
-
-The MVP is done when one merchant can create a plan, subscribe a customer, have the system invoice them on the renewal date, collect the payment and see it on the dashboard.
-
-## Principles
-
-- **Merchants never see each other's data.** Every tenant query filters by `merchantId`.
-- **Money is always correct.** `Prisma.Decimal` for all arithmetic, no duplicate invoices, no lost payments.
-- **Simple code.** Small modules that all look like `auth`.
-
-## Deployment
-
-The API can run on Vercel: `vercel.json` sends every request to `api/index.js`, which serves the built `dist/app.js`. The billing worker (planned) needs a normal long-running server, because Vercel functions do not run background jobs.
-
-Before deploying, apply migrations with `npm run db:deploy`.
-
-## Author
-
-Mahib Alam Khan
-
-## License
-
-ISC
+| Script | Description |
+| --- | --- |
+| `npm run dev` | Run Express API in watch mode (`http://localhost:5000`) |
+| `npm run worker:dev` | Run `pg-boss` recurring billing worker in watch mode |
+| `npm run build` | Generate Prisma Client and bundle ESM output into `dist/` |
+| `npm run typecheck` | Type-check `src/` and `tests/` with TypeScript |
+| `npm run test:unit` | Run unit tests (no database required) |
+| `npm run test:integration` | Run integration tests against `TEST_DATABASE_URL` |

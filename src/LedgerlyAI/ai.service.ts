@@ -4,11 +4,14 @@ import { AppError } from '../app/errors/AppError'
 import type {
   IAiChatInput,
   IAiChatResult,
+  IAiPublicChatInput,
+  IAiPublicChatResult,
   IAiSource,
   IAiTranscribeInput,
   IAiTranscribeResult,
 } from './ai.interface'
 import { buildSystemPrompt, STT_SYSTEM_PROMPT, stripEmojis } from './ai.prompt'
+import { buildPublicContextPrompt, resolveDirectPublicAnswer } from './ai.public'
 import { executeReadOnlyGetTool, GEMINI_FUNCTION_DECLARATIONS } from './ai.tools'
 
 const MAX_TOOL_ROUNDS = 4
@@ -225,7 +228,52 @@ const transcribe = async (input: IAiTranscribeInput): Promise<IAiTranscribeResul
   }
 }
 
+const publicChat = async (input: IAiPublicChatInput): Promise<IAiPublicChatResult> => {
+  // Tier 0: answer starter prompts & exact high-confidence FAQ matches with 0 Gemini tokens.
+  const directReply = resolveDirectPublicAnswer(input.message, input.faqId)
+  if (directReply) {
+    return {
+      reply: stripEmojis(directReply),
+      mode: 'direct',
+    }
+  }
+
+  // Tier 1: topic-sliced plain-text FAQ context, zero tool declarations, strict output cap.
+  const apiKey = getApiKey()
+  const systemInstruction = buildPublicContextPrompt(input.message)
+  const contents = buildContents(input.history.slice(-4), input.message)
+
+  const parts = await callGemini(
+    apiKey,
+    {
+      system_instruction: { parts: [{ text: systemInstruction }] },
+      contents,
+      generationConfig: {
+        temperature: 0.15,
+        maxOutputTokens: 260,
+      },
+    },
+    ['gemini-2.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-2.5-flash'],
+  )
+
+  const replyRaw = parts
+    .filter((p): p is { text: string } => 'text' in p && typeof p.text === 'string')
+    .map(p => p.text)
+    .join('\n')
+    .trim()
+
+  const reply =
+    stripEmojis(replyRaw) ||
+    'I can help with general questions about Ledgerly plans, pricing, invoices, and Stripe payments. Please try asking in another way.'
+
+  return {
+    reply,
+    mode: 'ai',
+  }
+}
+
 export const LedgerlyAiService = {
   chat,
+  publicChat,
   transcribe,
 }
